@@ -147,6 +147,9 @@ namespace ControlCentre
             {
                 if (!closing) return;
                 StopLive();
+                // Some PCs capture nothing but black if a window is already left out when it is shown,
+                // so start each opening without it. StartLive sets it again.
+                SetWindowDisplayAffinity(new WindowInteropHelper(this).Handle, 0);
                 Hide();
                 closing = false;   // after Hide, which also takes the focus away
                 CloseSheet();

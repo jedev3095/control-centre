@@ -130,6 +130,7 @@ float4 Glass(float4 position : SV_Position) : SV_Target
         private readonly ID3D11Query finished;
         private readonly int smallWidth, smallHeight;
         private bool captured;
+        private bool unproven;   // nothing but blank pictures since capture last started
         private long retryAt;
 
         public IntPtr Monitor { get; }
@@ -237,6 +238,7 @@ float4 Glass(float4 position : SV_Position) : SV_Target
             Stop();
             captured = false;
             duplication = output.DuplicateOutput(device);
+            unproven = true;
         }
 
         public void Stop()
@@ -257,6 +259,10 @@ float4 Glass(float4 position : SV_Position) : SV_Target
             {
                 if (info.LastPresentTime == 0 && captured) return false;   // only the mouse moved
                 using var texture = resource.QueryInterface<ID3D11Texture2D>();
+                // Windows can hand over black pictures at first, on some PCs for as long as capture runs.
+                // Whatever is showing already is better, so wait for a real one.
+                if (unproven && Blank(texture)) return false;
+                unproven = false;
                 context.CopySubresourceRegion(screen, 0, 0, 0, 0, texture, 0);
                 context.GenerateMips(screenView);
                 Soften();
@@ -270,6 +276,26 @@ float4 Glass(float4 position : SV_Position) : SV_Target
             }
         }
 
+        private bool Blank(ID3D11Texture2D picture)
+        {
+            var description = picture.Description;
+            description.BindFlags = BindFlags.None;
+            description.MiscFlags = ResourceOptionFlags.None;
+            description.Usage = D3D11Usage.Staging;
+            description.CPUAccessFlags = CpuAccessFlags.Read;
+            using var staging = device.CreateTexture2D(description);
+            context.CopyResource(staging, picture);
+            var map = context.Map(staging, 0, MapMode.Read);
+            try
+            {
+                for (int y = 0; y < Height; y += 8)
+                    for (int x = 0; x < Width; x += 8)
+                        if ((Marshal.ReadInt32(map.DataPointer, y * (int)map.RowPitch + x * 4) & 0xFFFFFF) != 0) return false;
+                return true;
+            }
+            finally { context.Unmap(staging, 0); }
+        }
+
         public bool HasImage => captured;
 
         // Windows refuses capture while the lock screen or a UAC prompt is up, so keep trying.
@@ -278,7 +304,7 @@ float4 Glass(float4 position : SV_Position) : SV_Target
         {
             if (Environment.TickCount64 < retryAt) return false;
             retryAt = Environment.TickCount64 + 500;
-            try { duplication = output.DuplicateOutput(device); }
+            try { duplication = output.DuplicateOutput(device); unproven = true; }
             catch (SharpGen.Runtime.SharpGenException e) when (e.ResultCode.Code == unchecked((int)0x80070005)   // access denied
                 || e.ResultCode == Vortice.DXGI.ResultCode.AccessLost) { return false; }
             return true;
