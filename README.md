@@ -1,6 +1,9 @@
 # Control Centre
 
-An iOS-style control centre for Windows. Build it (see below), then run `dist\ControlCentre.exe`.
+An iOS-style control centre for Windows. ## Download
+Get `ControlCentre.exe` from the [latest release](../../releases/latest) and run it. There is nothing to install.
+
+It isn't code-signed, so Windows may warn you the first time: click **More info → Run anyway**. To remove it, untick **Start with Windows**, quit from the tray, then delete the exe and `%APPDATA%\ControlCentre`.
 
 ## Use
 | Action | How |
@@ -29,4 +32,14 @@ The app uses Apple's SF Pro if `SF-Pro-Text-*.otf` and `SF-Pro-Display-*.otf` ar
 - Night light, Do not disturb and Cast open the matching Windows page; Windows has no public switch for them.
 
 ## Build
-Needs the .NET 8 SDK: `dotnet build -c Release -o dist`
+Needs the .NET 8 SDK.
+
+```
+dotnet build -c Release -o dist
+```
+
+Single-file release:
+
+```
+dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish
+```

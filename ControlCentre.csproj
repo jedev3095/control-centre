@@ -10,11 +10,12 @@
     <AssemblyName>ControlCentre</AssemblyName>
     <RootNamespace>ControlCentre</RootNamespace>
     <EnableDefaultItems>false</EnableDefaultItems>
+    <Version>1.0.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="src\*.cs" />
     <Resource Include="fonts\*.ttf" />
-    <None Include="fonts\LICENSE.txt" CopyToOutputDirectory="PreserveNewest" Link="Inter-LICENSE.txt" />
+    <Resource Include="fonts\LICENSE.txt" />
     <PackageReference Include="System.Management" Version="8.0.0" />
   </ItemGroup>
 </Project>
