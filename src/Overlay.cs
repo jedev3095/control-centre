@@ -109,7 +109,7 @@ namespace ControlCentre
             closing = false;
             var cursor = Forms.Cursor.Position;
             var bounds = Forms.Screen.FromPoint(cursor).Bounds;
-            MonitorPoint = new Draw.Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
+            MonitorPoint = Middle(bounds);
 
             // Capture before showing, so we don't photograph ourselves.
             StopLive();
@@ -149,6 +149,7 @@ namespace ControlCentre
                 StopLive();
                 Hide();
                 closing = false;   // after Hide, which also takes the focus away
+                CloseSheet();
                 backdrop.Source = null;
                 glass = null;
                 board.Children.Clear();
@@ -305,6 +306,7 @@ namespace ControlCentre
             Rebuild();
             if (sheetName == "gallery") ShowGallery();
             if (sheetName == "mixer") OpenMixer();
+            if (sheetName == "bluetooth") OpenBluetooth();
             if (sheetName == "editor") ShowTileOptions(config.Tiles.First(t => t.Type == "custom"));
 
             Content = null;

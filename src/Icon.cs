@@ -14,6 +14,9 @@ namespace ControlCentre
         private static readonly Typeface Face = new Typeface(new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
             FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
+        // The icon font has no letters, so a short word such as HDR is set in the text font.
+        private static readonly Typeface Word = new Typeface(Ui.Text, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+
         public static readonly DependencyProperty TextProperty = DependencyProperty.Register(nameof(Text), typeof(string), typeof(Icon),
             new FrameworkPropertyMetadata("", FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsRender));
         public static readonly DependencyProperty ForegroundProperty = DependencyProperty.Register(nameof(Foreground), typeof(Brush), typeof(Icon),
@@ -33,7 +36,7 @@ namespace ControlCentre
             Map.Keys.Where(c => c >= 0xE000 && c <= 0xF8FF).OrderBy(c => c).Select(c => ((char)c).ToString());
 
         private FormattedText Format() => new FormattedText(Text ?? "", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
-            Face, FontSize, Foreground, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            Text?.Length > 0 && Text[0] < 0x80 ? Word : Face, FontSize, Foreground, VisualTreeHelper.GetDpi(this).PixelsPerDip);
 
         protected override Size MeasureOverride(Size available)
         {

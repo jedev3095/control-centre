@@ -33,6 +33,7 @@ namespace ControlCentre
         public double Scale { get; set; } = 1.0;
         public double Blur { get; set; } = 1.0;
         public bool Live { get; set; } = true;
+        public bool BrightnessKeys { get; set; } = true;
         public List<TileConfig> Tiles { get; set; } = new List<TileConfig>();
 
         public static string Folder =>

@@ -23,6 +23,11 @@ It isn't code-signed, so Windows may warn you the first time: click **More info 
 | Switch speakers or headphones | In the volume mixer, click the device name |
 | Send one app to another device | In the volume mixer, the button under its mute button |
 | Restart / shut down | Click, then confirm |
+| Connect Bluetooth headphones or speakers | The **…** button on the Bluetooth circle |
+| Power mode | The three dials on the **Battery and power** tile |
+| HDR | The **HDR** button switches the screen the control centre is on |
+| Monitor brightness from the keyboard | The keyboard's own brightness keys, even while the control centre is closed |
+| Share or back up a layout | Edit mode → **Export** / **Import** |
 
 Right-click the tray icon for **Start with Windows**.
 
@@ -41,7 +46,11 @@ The live background uses [Vortice.Windows](https://github.com/amerkoleci/Vortice
 - The background stays live while open. To do that the overlay is hidden from screen capture, so it doesn't show in screenshots, recordings or screen shares. Untick **Live background** in the tray menu to use a still picture instead.
 - Copy-protected video may look black behind it.
 - Brightness needs a laptop screen, or a monitor with DDC/CI turned on.
-- Night light, Do not disturb and Cast open the matching Windows page; Windows has no public switch for them.
+- Bluetooth: Windows only lets apps connect sound devices. Mice, keyboards and controllers connect themselves.
+- Power modes need Windows' Balanced power plan.
+- The brightness keys work if the keyboard reports them to Windows in the standard way and the monitor has DDC/CI; many laptops keep them private. Untick **Keyboard brightness keys** in the tray menu to turn this off.
+- An exported layout includes what your own buttons open, so check it before sharing. Importing shows you what each button opens first, and keeps your old layout as `layout-backup.json` in the settings folder.
+- Night light and Do not disturb use internal Windows switches, as there are no public ones. If a Windows update changes them, the buttons open the matching Settings page instead. Cast always opens its Windows page.
 
 ## Build
 Needs the .NET 8 SDK.

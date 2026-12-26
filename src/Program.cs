@@ -47,6 +47,13 @@ namespace ControlCentre
                 return IntPtr.Zero;
             });
             var hotkey = new Hotkey(messages.Handle);
+            var brightnessKeys = new BrightnessKeys(messages.Handle, overlay.StepBrightness);
+            messages.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
+            {
+                if (msg == 0x00FF) brightnessKeys.Input(l);   // WM_INPUT; Windows still has to clean it up
+                return IntPtr.Zero;
+            });
+            if (config.BrightnessKeys) brightnessKeys.Listen(true);
 
             ShortcutWindow dialog = null;
             void ChangeShortcut()
@@ -67,7 +74,7 @@ namespace ControlCentre
                 dialog.Activate();
             }
 
-            using var tray = Tray(app, overlay, config, ChangeShortcut);
+            using var tray = Tray(app, overlay, config, ChangeShortcut, brightnessKeys);
             if (!hotkey.Set(config.Hotkey))
                 tray.ShowBalloonTip(5000, "Control Centre", $"The shortcut {config.Hotkey} is unavailable. Right-click the tray icon to change it.", Forms.ToolTipIcon.Warning);
 
@@ -100,7 +107,7 @@ namespace ControlCentre
             return vk != 0;
         }
 
-        private static Forms.NotifyIcon Tray(Application app, Overlay overlay, Config config, Action changeShortcut)
+        private static Forms.NotifyIcon Tray(Application app, Overlay overlay, Config config, Action changeShortcut, BrightnessKeys brightnessKeys)
         {
             var bitmap = new System.Drawing.Bitmap(32, 32);
             using (var g = System.Drawing.Graphics.FromImage(bitmap))
@@ -120,6 +127,9 @@ namespace ControlCentre
             var live = new Forms.ToolStripMenuItem("Live background") { Checked = config.Live, CheckOnClick = true };
             live.CheckedChanged += (_, _) => { config.Live = live.Checked; config.Save(); };
             menu.Items.Add(live);
+            var keys = new Forms.ToolStripMenuItem("Keyboard brightness keys") { Checked = config.BrightnessKeys, CheckOnClick = true };
+            keys.CheckedChanged += (_, _) => { brightnessKeys.Listen(keys.Checked); config.BrightnessKeys = keys.Checked; config.Save(); };
+            menu.Items.Add(keys);
             menu.Items.Add("Settings folder", null, (_, _) => Shell.Open(Config.Folder));
             menu.Items.Add("Change shortcut\u2026", null, (_, _) => changeShortcut());
             menu.Items.Add("Quit", null, (_, _) => app.Shutdown());
@@ -133,7 +143,7 @@ namespace ControlCentre
             return tray;
         }
 
-        // --render out.png [width height] [edit|gallery|editor]
+        // --render out.png [width height] [edit|gallery|editor|mixer|bluetooth]
         private static int Render(string[] args)
         {
             _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -270,6 +280,44 @@ namespace ControlCentre
             Check("bad hotkey rejected", !TryHotkey("Ctrl+Banana", out _, out _) && !TryHotkey("", out _, out _));
             Check("hand-typed digit is the digit key", TryHotkey("Ctrl+Alt+1", out m, out k) && m == 3 && k == '1');
             Check("key numbers rejected", !TryHotkey("Ctrl+44", out _, out _) && !TryHotkey("Ctrl+-1", out _, out _));
+
+            Check("bluetooth address read", BluetoothDevices.ParseAddress("0a:1b:2c:3d:4e:5f") == 0x0A1B2C3D4E5F && BluetoothDevices.ParseAddress(null) == 0);
+
+            // Records as Windows itself wrote them, off (never used) and on.
+            var never = Convert.FromHexString("434201000A0201002A069FE7C8CE062A2B0E054342010000000000");
+            var lit = Convert.FromHexString("434201000A0201002A06A4D7BFD9062A2B0E15434201001000D00A02C614A4A1C6D6E6AAE5EE0100000000");
+            Check("night light record read", NightLight.Read(never, out _) == false && NightLight.Read(lit, out var written) == true
+                && NightLight.Write(true, written, 134427762282827940).AsSpan().SequenceEqual(lit));
+            Check("night light round trip", NightLight.Read(NightLight.Write(false, 1798000000, 5), out written) == false && written == 1798000000
+                && NightLight.Read(NightLight.Write(true, 1798000000, 5), out _) == true);
+            Check("unknown night light record refused", NightLight.Read(null, out _) == null && NightLight.Read(new byte[43], out _) == null
+                && NightLight.Read(lit.AsSpan(0, 14).ToArray(), out _) == null);
+
+            var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "ControlCentre-" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(folder);
+            try
+            {
+                var file = System.IO.Path.Combine(folder, "layout.json");
+                bool Refused(string text)
+                {
+                    System.IO.File.WriteAllText(file, text);
+                    try { LayoutFile.Read(file); return false; }
+                    catch (System.IO.InvalidDataException) { return true; }
+                }
+                var original = Config.Default();
+                var home = Environment.GetEnvironmentVariable("USERPROFILE");
+                original.Tiles.First(t => t.Type == "custom").Target = home + "\\app.exe";
+                LayoutFile.Write(file, original.Tiles);
+                var text = System.IO.File.ReadAllText(file);
+                var back = LayoutFile.Read(file);
+                Check("layout export and import round trip", back.Count == original.Tiles.Count && back.Zip(original.Tiles).All(p =>
+                    p.First.Type == p.Second.Type && p.First.Col == p.Second.Col && p.First.Row == p.Second.Row && p.First.W == p.Second.W && p.First.H == p.Second.H && p.First.Color == p.Second.Color));
+                Check("export leaves the user folder out", back.First(t => t.Type == "custom").Target == "%USERPROFILE%\\app.exe"
+                    && original.Tiles.First(t => t.Type == "custom").Target == home + "\\app.exe" && LayoutFile.Portable(home + "2\\a") == home + "2\\a" && LayoutFile.Portable(null) == null);
+                Check("files that aren't layouts are refused", Refused("hello") && Refused("{}") && Refused("null") && Refused("[]") && Refused("{\"Tiles\":[{\"Type\":\"nope\"}]}") && Refused(new string(' ', 2000000)));
+                Check("hidden characters are shown", LayoutFile.Plain("a\u202Eb\nc") == "a\uFFFDb\uFFFDc" && LayoutFile.Plain(null) == "");
+            }
+            finally { System.IO.Directory.Delete(folder, true); }
 
             // Alt+F4 must not destroy the one overlay window: it could never be opened again.
             _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };

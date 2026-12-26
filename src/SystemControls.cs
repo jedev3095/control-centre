@@ -47,6 +47,7 @@ namespace ControlCentre
             int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o);
             int OpenPropertyStore(int access, out IPropertyStore store);
             int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+            int GetState(out int state);
         }
 
         [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -137,14 +138,15 @@ namespace ControlCentre
             finally { DestroyPhysicalMonitors(n, m); }
         }
 
-        public static Task<double?> Get(int x, int y) => Task.Run<double?>(() =>
+        // With external, only a monitor on a cable counts, not a laptop's own screen.
+        public static Task<double?> Get(int x, int y, bool external = false) => Task.Run<double?>(() =>
         {
             lock (Gate)
             {
                 var ddc = WithMonitor<double?>(x, y, h =>
                     GetMonitorBrightness(h, out var min, out var cur, out var max) && max > min
                         ? (cur - (double)min) / (max - min) : null);
-                if (ddc != null) return ddc;
+                if (ddc != null || external) return ddc;
                 try
                 {
                     using var s = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentBrightness FROM WmiMonitorBrightness");
@@ -155,9 +157,16 @@ namespace ControlCentre
             }
         });
 
+        private static (int X, int Y, double Level, long At) last;
+
+        // What this screen was set to in the last few seconds, to save asking it again.
+        public static double? Recent(int x, int y) =>
+            last.At != 0 && last.X == x && last.Y == y && Environment.TickCount64 - last.At < 3000 ? last.Level : null;
+
         // Keeps only the newest value while the slider is being dragged.
         public static void Set(int x, int y, double level)
         {
+            last = (x, y, Math.Clamp(level, 0, 1), Environment.TickCount64);
             lock (Gate2)
             {
                 pending = (int)Math.Round(Math.Clamp(level, 0, 1) * 100);

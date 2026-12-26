@@ -37,6 +37,8 @@ namespace ControlCentre
             new("mic",          "Mic off",      "\uE720", "#FF9F0A", Button),
             new("darkmode",     "Dark mode",    "\uE793", "#5E5CE6", Button),
             new("awake",        "Keep awake",   "\uEC32", "#FF9F0A", Button),
+            new("battery",      "Battery and power", "\uE83F", "#30D158", new[] { (2, 2) }),
+            new("hdr",          "HDR",          "HDR",    "#5E5CE6", Button),
             new("nightlight",   "Night light",  "\uF08C", "#FF9F0A", Button),
             new("focus",        "Do not disturb","\uE708", "#5E5CE6", Button),
             new("screenshot",   "Snip",         "\uE8C6", "#0A84FF", Button),
@@ -158,6 +160,7 @@ namespace ControlCentre
         System.Drawing.Point MonitorPoint { get; }
         void Dismiss();
         void OpenMixer();
+        void OpenBluetooth();
         void Confirm(string question, string action, Action confirmed);
     }
 
@@ -165,6 +168,7 @@ namespace ControlCentre
     {
         public TileConfig Config { get; }
         public Action Refresh { get; private set; } = () => { };
+        public Action<double> ShowBrightness { get; private set; }   // only on the brightness slider
         private readonly IHost host;
         private readonly TileDef def;
         private readonly Border surface;
@@ -197,6 +201,7 @@ namespace ControlCentre
                 "clock" => Clock(),
                 "calendar" => Calendar(),
                 "system" => SystemStats(),
+                "battery" => BatteryAndPower(),
                 _ => Button(),
             };
             Children.Add(content);
@@ -210,7 +215,7 @@ namespace ControlCentre
             var custom = Config.Type == "custom";
             var name = custom ? Config.Label ?? "Button" : def.Name;
             var glyph = custom && !string.IsNullOrEmpty(Config.Glyph) ? Config.Glyph : def.Glyph;
-            var icon = Ui.Glyph(glyph, 30);
+            var icon = Ui.Glyph(glyph, Config.Type == "hdr" ? 20 : 30);   // that one is a word
             var root = new Grid { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = name };
             var label = Ui.Label(name, 14);
             if (Config.W == 1) root.Children.Add(icon);
@@ -231,6 +236,9 @@ namespace ControlCentre
                 "mic" => () => Audio.Muted(1) == true,
                 "darkmode" => () => SystemToggles.DarkMode,
                 "awake" => () => SystemToggles.KeepAwake,
+                "nightlight" => () => NightLight.State == true,
+                "hdr" => () => Hdr.State(host.MonitorPoint) == true,
+                "focus" => () => DoNotDisturb.State == true,
                 _ => null,
             };
 
@@ -261,8 +269,9 @@ namespace ControlCentre
                 case "mic": Audio.ToggleMute(1); break;
                 case "darkmode": SystemToggles.DarkMode = !SystemToggles.DarkMode; break;
                 case "awake": SystemToggles.KeepAwake = !SystemToggles.KeepAwake; break;
-                case "nightlight": Launch("ms-settings:nightlight"); break;
-                case "focus": Launch("ms-settings:notifications"); break;
+                case "hdr": if (!Hdr.Toggle(host.MonitorPoint)) Launch("ms-settings:display"); break;
+                case "nightlight": if (!NightLight.Toggle()) Launch("ms-settings:nightlight"); break;
+                case "focus": if (!DoNotDisturb.Toggle()) Launch("ms-settings:notifications"); break;
                 case "screenshot": Launch("ms-screenclip:"); break;
                 case "camera": Launch("microsoft.windows.camera:"); break;
                 case "calculator": Launch("calc.exe"); break;
@@ -297,11 +306,21 @@ namespace ControlCentre
             IReadOnlyList<Radio> radios = Array.Empty<Radio>();
             IEnumerable<Radio> Of(RadioKind k) => radios.Where(r => r.Kind == k);
 
-            Border Make(string glyph, string tip, Action click)
+            Border Make(string glyph, string tip, Action click, Action more = null)
             {
                 var b = Ui.Pill(68, 68, Ui.Glyph(glyph, 26), () => { if (!host.Editing) click(); });
                 b.ToolTip = tip;
-                grid.Children.Add(b);
+                var cell = new Grid { Children = { b } };
+                if (more != null)
+                {
+                    var badge = Ui.Pill(28, 28, Ui.Glyph("\uE712", 13), () => { if (!host.Editing) more(); });
+                    badge.Background = Ui.Brush("#E6636366");
+                    badge.ToolTip = tip + " devices";
+                    badge.HorizontalAlignment = HorizontalAlignment.Right;
+                    badge.VerticalAlignment = VerticalAlignment.Bottom;
+                    cell.Children.Add(badge);
+                }
+                grid.Children.Add(cell);
                 return b;
             }
             void Paint(Border b, bool on, string color, bool available)
@@ -335,7 +354,7 @@ namespace ControlCentre
                 Update();
             });
             wifi = Make("\uE701", "Wi-Fi", () => Toggle(RadioKind.WiFi, "ms-settings:network"));
-            bt = Make("\uE702", "Bluetooth", () => Toggle(RadioKind.Bluetooth, "ms-settings:bluetooth"));
+            bt = Make("\uE702", "Bluetooth", () => Toggle(RadioKind.Bluetooth, "ms-settings:bluetooth"), () => host.OpenBluetooth());
             var net = Make("\uE839", "Network settings", () => { host.Dismiss(); Shell.Open("ms-settings:network-status"); });
             net.Background = Ui.Brush("#30D158");
             Refresh = Update;
@@ -403,6 +422,13 @@ namespace ControlCentre
             };
             // Reading brightness talks to the monitor over its cable, so only do it on open.
             if (!brightness) Refresh = Update;
+            else ShowBrightness = v =>
+            {
+                if (root.IsMouseCaptured) return;
+                known = touched = true;
+                level = v;
+                Show();
+            };
             Update();
             return root;
         }
@@ -541,6 +567,65 @@ namespace ControlCentre
                     grid.Children.Add(cell);
                 }
                 root.Children.Add(grid);
+            };
+            Refresh();
+            return root;
+        }
+
+        private UIElement BatteryAndPower()
+        {
+            var root = new Grid { Margin = new Thickness(20, 20, 20, 16) };
+            var icon = Ui.Glyph("", 26);
+            icon.HorizontalAlignment = HorizontalAlignment.Left;
+            icon.VerticalAlignment = VerticalAlignment.Top;
+            var percent = Ui.Label("", 22, weight: FontWeights.Medium);
+            percent.FontFamily = Ui.Display;
+            percent.HorizontalAlignment = HorizontalAlignment.Right;
+            var status = Ui.Label("", 12, Ui.Dim);
+            status.VerticalAlignment = VerticalAlignment.Center;
+            status.Margin = new Thickness(0, 0, 0, 14);
+            status.TextWrapping = TextWrapping.Wrap;
+            root.Children.Add(icon);
+            root.Children.Add(percent);
+            root.Children.Add(status);
+
+            var row = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, VerticalAlignment = VerticalAlignment.Bottom };
+            var buttons = Power.Modes.Select(mode =>
+            {
+                var b = Ui.Pill(44, 44, Ui.Glyph(mode.Glyph, 19), () =>
+                {
+                    if (host.Editing) return;
+                    if (!Power.HasModes) { host.Dismiss(); Shell.Open("ms-settings:powersleep"); return; }
+                    Power.Mode = mode.Id;
+                    Refresh();
+                });
+                row.Children.Add(b);
+                return b;
+            }).ToArray();
+            root.Children.Add(row);
+
+            Refresh = () =>
+            {
+                var (level, pluggedIn, left) = Power.Battery();
+                bool usable = Power.HasModes;
+                var current = usable ? Power.Mode : null;
+                // Ten steps of the battery icon; the two full ones sit apart from the rest in the font.
+                var step = (int)Math.Round((level ?? 0) / 10.0);
+                icon.Text = level == null ? "\uE945" : step == 10 ? (pluggedIn ? "\uEA93" : "\uE83F")
+                    : pluggedIn ? (step == 9 ? "\uE83E" : ((char)(0xE85A + step)).ToString()) : ((char)(0xE850 + step)).ToString();
+                icon.Foreground = level <= 20 && !pluggedIn ? Ui.Brush("#FF453A") : new SolidColorBrush(Accent);
+                percent.Text = level == null ? "" : level + "%";
+                var mode = Power.Modes.FirstOrDefault(m => m.Id == current).Name ?? (usable ? "Custom" : "Modes need the Balanced power plan");
+                var power = level == null ? null : pluggedIn ? "Plugged in" : left is { } t ? $"{(int)t.TotalHours} h {t.Minutes} min left" : "On battery";
+                status.Text = usable && power != null ? power + "\n" + mode : mode;
+                for (int i = 0; i < buttons.Length; i++)
+                {
+                    var on = Power.Modes[i].Id == current;
+                    buttons[i].Background = on ? Ui.White : Ui.Glass;
+                    ((Icon)buttons[i].Child).Foreground = on ? new SolidColorBrush(Accent) : Ui.White;
+                    buttons[i].Opacity = usable ? 1 : 0.4;
+                    buttons[i].ToolTip = usable ? Power.Modes[i].Name : "Opens the power settings";
+                }
             };
             Refresh();
             return root;

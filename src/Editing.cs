@@ -205,6 +205,8 @@ namespace ControlCentre
             Add("Add a control", "\uE710", ShowGallery);
             Add("Smaller", "\uE738", () => Resize(-0.1));
             Add("Bigger", "\uE710", () => Resize(0.1));
+            Add("Import", "\uE896", ImportLayout);
+            Add("Export", "\uE898", ExportLayout);
             Add("Done", "\uE73E", () => SetEditing(false), "#0A84FF");
         }
 
@@ -236,12 +238,15 @@ namespace ControlCentre
 
         private DateTime sheetReady;   // clicks on the sheet and behind it are ignored until then
 
-        public void Confirm(string question, string action, Action confirmed)
+        public void Confirm(string question, string action, Action confirmed) =>
+            Confirm(question, Ui.Label("Unsaved work may be lost.", 14, Ui.Dim), action, "#FF453A", 360, confirmed);
+
+        private void Confirm(string question, UIElement details, string action, string color, double width, Action confirmed)
         {
-            var body = OpenSheet(question, 360);
+            var body = OpenSheet(question, width);
             // So the second half of a double-click can neither confirm nor cancel.
             sheetReady = DateTime.UtcNow.AddMilliseconds(500);
-            body.Children.Add(Ui.Label("Unsaved work may be lost.", 14, Ui.Dim));
+            body.Children.Add(details);
 
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 22, 0, 0) };
             var cancel = Ui.Pill(140, 40, Centered(Ui.Label("Cancel", 14)), () => { if (DateTime.UtcNow >= sheetReady) CloseSheet(); });
@@ -251,7 +256,7 @@ namespace ControlCentre
                 CloseSheet();
                 confirmed();
             });
-            yes.Background = Ui.Brush("#FF453A");
+            yes.Background = Ui.Brush(color);
             cancel.Margin = new Thickness(0, 0, 10, 0);
             buttons.Children.Add(cancel);
             buttons.Children.Add(yes);
