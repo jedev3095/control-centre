@@ -321,9 +321,10 @@ float4 Glass(float4 position : SV_Position) : SV_Target
             context.Draw(3, 0);
         }
 
-        public void Draw(ReadOnlySpan<GlassShape> shapes, float density)
+        // False when WPF can't show the picture at the moment, such as over Remote Desktop.
+        public bool Draw(ReadOnlySpan<GlassShape> shapes, float density)
         {
-            if (!captured || !Image.IsFrontBufferAvailable) return;
+            if (!captured || !Image.IsFrontBufferAvailable) return false;
             Image.Lock();
             try
             {
@@ -331,6 +332,7 @@ float4 Glass(float4 position : SV_Position) : SV_Target
                 Image.AddDirtyRect(new Int32Rect(0, 0, Image.PixelWidth, Image.PixelHeight));
             }
             finally { Image.Unlock(); }
+            return true;
         }
 
         private void Compose(ReadOnlySpan<GlassShape> shapes, float density)

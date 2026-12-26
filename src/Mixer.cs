@@ -104,8 +104,9 @@ namespace ControlCentre
             panel.Visibility = Visibility.Visible;
         }
 
+        // Includes the sessions, so an app that restarts or opens another one gets a slider that moves it.
         private static string Signature(List<AudioOutput> outputs, List<AudioApp> apps) =>
-            string.Join("|", outputs.Select(o => o.Id + o.IsDefault).Concat(apps.Select(a => a.Key + ">" + a.Output)));
+            string.Join("|", outputs.Select(o => o.Id + o.IsDefault).Concat(apps.Select(a => a.Key + ">" + a.Output + ">" + string.Join(",", a.SessionIds))));
 
         // Once a second: follow changes made elsewhere, and add or drop apps and devices as they come and go.
         private void RefreshMixer()

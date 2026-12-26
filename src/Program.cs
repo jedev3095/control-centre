@@ -38,7 +38,7 @@ namespace ControlCentre
                 System.IO.File.AppendAllText(System.IO.Path.Combine(Config.Folder, "error.log"), $"{DateTime.Now:s} {e.Exception}\n");
             };
 
-            ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => app.Dispatcher.BeginInvoke(new Action(overlay.Toggle)), null, -1, false);
+            ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => app.Dispatcher.BeginInvoke(new Action(() => overlay.ToggleFromClick(1000))), null, -1, false);
 
             var messages = new HwndSource(new HwndSourceParameters("ControlCentreHotkey") { WindowStyle = 0 });
             messages.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
@@ -90,7 +90,9 @@ namespace ControlCentre
                     case "shift": mods |= 4; break;
                     case "win": mods |= 8; break;
                     default:
-                        if (vk != 0 || !Enum.TryParse<Key>(part, true, out var key)) return false;
+                        // Enum.TryParse also takes numbers, as raw key codes, so "1" would mean Cancel.
+                        var name = part.Length == 1 && char.IsAsciiDigit(part[0]) ? "D" + part : part;
+                        if (vk != 0 || !char.IsAsciiLetter(name[0]) || !Enum.TryParse<Key>(name, true, out var key)) return false;
                         vk = (uint)KeyInterop.VirtualKeyFromKey(key);
                         break;
                 }
@@ -127,7 +129,7 @@ namespace ControlCentre
                 Icon = System.Drawing.Icon.FromHandle(bitmap.GetHicon()),
                 Text = "Control Centre", ContextMenuStrip = menu, Visible = true,
             };
-            tray.MouseUp += (_, e) => { if (e.Button == Forms.MouseButtons.Left) overlay.Toggle(); };
+            tray.MouseUp += (_, e) => { if (e.Button == Forms.MouseButtons.Left) overlay.ToggleFromClick(500); };
             return tray;
         }
 
@@ -266,6 +268,15 @@ namespace ControlCentre
             Check("pressed keys round trip", TryHotkey(Hotkey.Describe(Key.D1, ModifierKeys.Control | ModifierKeys.Shift), out m, out k) && m == 6 && k == '1');
             Check("plain keys refused", Hotkey.Describe(Key.A, ModifierKeys.None) == null && Hotkey.Describe(Key.A, ModifierKeys.Shift) == null && Hotkey.Describe(Key.F9, ModifierKeys.None) == "F9");
             Check("bad hotkey rejected", !TryHotkey("Ctrl+Banana", out _, out _) && !TryHotkey("", out _, out _));
+            Check("hand-typed digit is the digit key", TryHotkey("Ctrl+Alt+1", out m, out k) && m == 3 && k == '1');
+            Check("key numbers rejected", !TryHotkey("Ctrl+44", out _, out _) && !TryHotkey("Ctrl+-1", out _, out _));
+
+            // Alt+F4 must not destroy the one overlay window: it could never be opened again.
+            _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var overlay = new Overlay(Config.Default());
+            var handle = new WindowInteropHelper(overlay).EnsureHandle();
+            overlay.Close();
+            Check("overlay survives being closed", new WindowInteropHelper(overlay).Handle == handle);
 
             System.IO.File.WriteAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "selftest.log"), log.ToString());
             return failed;

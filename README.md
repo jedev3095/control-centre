@@ -1,6 +1,8 @@
 # Control Centre
 
-An iOS-style control centre for Windows. ## Download
+An iOS-style control centre for Windows.
+
+## Download
 Get `ControlCentre.exe` from the [latest release](../../releases/latest) and run it. There is nothing to install.
 
 It isn't code-signed, so Windows may warn you the first time: click **More info → Run anyway**. To remove it, untick **Start with Windows**, quit from the tray, then delete the exe and `%APPDATA%\ControlCentre`.

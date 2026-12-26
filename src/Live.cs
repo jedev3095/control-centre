@@ -101,7 +101,12 @@ namespace ControlCentre
                 }
                 if (SkipUnchanged && !fresh && showingLive && shapes.SequenceEqual(drawn)) return;
 
-                gpu.Draw(CollectionsMarshal.AsSpan(shapes), density);
+                if (!gpu.Draw(CollectionsMarshal.AsSpan(shapes), density))
+                {
+                    // Leave the still picture up, and draw as soon as it works even if nothing has moved.
+                    if (showingLive) { showingLive = false; backdrop.Source = still; ApplyGlass(); ApplyMixerGlass(); }
+                    return;
+                }
                 if (showingLive && !shapes.SequenceEqual(drawn)) foreach (var (_, surface) in GlassSurfaces()) surface.ClearLens();
                 drawn = shapes.ToArray();
                 LiveFrames++;

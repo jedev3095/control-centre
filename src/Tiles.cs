@@ -358,6 +358,7 @@ namespace ControlCentre
 
             var level = 0.0;
             var available = true;
+            bool known = false, touched = false;
             void Show()
             {
                 fill.Height = level * Height;
@@ -368,6 +369,7 @@ namespace ControlCentre
             void Apply(double y)
             {
                 if (!available) return;
+                touched = true;
                 level = Math.Clamp(1 - y / Height, 0, 1);
                 if (brightness) Brightness.Set(host.MonitorPoint.X, host.MonitorPoint.Y, level);
                 else Audio.SetVolume(level);
@@ -382,7 +384,9 @@ namespace ControlCentre
                 root.ToolTip = available ? null : brightness
                     ? "This display doesn't allow brightness control. Turn on DDC/CI in the monitor's menu."
                     : "No audio output device";
-                if (root.IsMouseCaptured) return;
+                known = true;
+                // A monitor can take a while to answer; don't undo a change made in the meantime.
+                if (root.IsMouseCaptured || (brightness && touched && available)) return;
                 level = !brightness && Audio.Muted(0) == true ? 0 : v ?? 0;
                 Show();
             }
@@ -390,7 +394,13 @@ namespace ControlCentre
             root.MouseLeftButtonDown += (_, e) => { if (host.Editing) return; root.CaptureMouse(); Apply(e.GetPosition(root).Y); e.Handled = true; };
             root.MouseMove += (_, e) => { if (root.IsMouseCaptured) Apply(e.GetPosition(root).Y); };
             root.MouseLeftButtonUp += (_, e) => { if (root.IsMouseCaptured) { root.ReleaseMouseCapture(); e.Handled = true; } };
-            root.MouseWheel += (_, e) => { if (!host.Editing) { Apply((1 - (level + Math.Sign(e.Delta) * 0.04)) * Height); e.Handled = true; } };
+            root.MouseWheel += (_, e) => 
+            {
+                if (host.Editing) return;
+                // A step from a level not read yet would start at zero and black out the screen.
+                if (known || touched) Apply((1 - (level + Math.Sign(e.Delta) * 0.04)) * Height);
+                e.Handled = true;
+            };
             // Reading brightness talks to the monitor over its cable, so only do it on open.
             if (!brightness) Refresh = Update;
             Update();
@@ -457,7 +467,14 @@ namespace ControlCentre
                     title.Text = string.IsNullOrEmpty(p.Title) ? "Unknown" : p.Title;
                     artist.Text = p.Artist ?? "";
                     var key = p.Title + "|" + p.Artist;
-                    if (key == shown || p.Thumbnail == null) return;
+                    if (key == shown) return;
+                    if (p.Thumbnail == null)
+                    {
+                        // Not the last track's cover. It may still arrive, so keep looking.
+                        shown = "";
+                        if (art.Child == null) { art.Background = Ui.Glass; art.Child = Ui.Glyph("\uE8D6", 20, Ui.Dim); }
+                        return;
+                    }
                     using var stream = await p.Thumbnail.OpenReadAsync();
                     var image = new BitmapImage();
                     image.BeginInit();

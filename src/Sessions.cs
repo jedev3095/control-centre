@@ -14,6 +14,7 @@ namespace ControlCentre
         public bool SystemSounds;
         public string Output;   // the device it is pinned to; null follows the default
         internal readonly HashSet<uint> Processes = new HashSet<uint>();
+        internal readonly SortedSet<string> SessionIds = new SortedSet<string>(StringComparer.Ordinal);
         internal readonly List<Audio.ISimpleAudioVolume> Sessions = new List<Audio.ISimpleAudioVolume>();
 
         public double Level
@@ -31,16 +32,25 @@ namespace ControlCentre
             var g = Guid.Empty;
             foreach (var s in Sessions)
             {
-                s.SetMasterVolume((float)Math.Clamp(level, 0, 1), ref g);
-                if (level > 0) s.SetMute(false, ref g);
+                try
+                {
+                    s.SetMasterVolume((float)Math.Clamp(level, 0, 1), ref g);
+                    if (level > 0) s.SetMute(false, ref g);
+                }
+                catch { /* this session has ended; the app's others still need the change */ }
             }
         }
 
         public void ToggleMute()
         {
             var g = Guid.Empty;
-            var mute = !Muted;
-            foreach (var s in Sessions) s.SetMute(mute, ref g);
+            bool mute;
+            try { mute = !Muted; } catch { return; }   // the app has just closed
+            foreach (var s in Sessions)
+            {
+                try { s.SetMute(mute, ref g); }
+                catch { /* as above */ }
+            }
         }
     }
 
@@ -153,7 +163,7 @@ namespace ControlCentre
             int UnregisterAudioSessionNotification(IntPtr events);
             // IAudioSessionControl2
             int GetSessionIdentifier(out IntPtr id);
-            int GetSessionInstanceIdentifier(out IntPtr id);
+            int GetSessionInstanceIdentifier([MarshalAs(UnmanagedType.LPWStr)] out string id);
             [PreserveSig] int GetProcessId(out uint id);
             [PreserveSig] int IsSystemSoundsSession();
         }
@@ -218,6 +228,8 @@ namespace ControlCentre
             if (!apps.TryGetValue(key, out var app))
                 apps[key] = app = new AudioApp { Key = key, Path = path, SystemSounds = system, Name = system ? "System sounds" : name };
             if (!system) app.Processes.Add(pid);
+            session.GetSessionInstanceIdentifier(out var instance);
+            app.SessionIds.Add(instance ?? "");
             app.Output ??= pinned;
             // The first session is the one the slider reads, so keep the pinned device's in front.
             var volume = (ISimpleAudioVolume)session;

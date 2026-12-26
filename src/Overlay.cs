@@ -34,6 +34,7 @@ namespace ControlCentre
         private readonly List<TileView> views = new List<TileView>();
         private Size screenSize = new Size(1920, 1080);
         private bool closing, busy;
+        private long lostFocusAt;   // when clicking elsewhere last closed the overlay
         private Snapshot glass;   // lightly blurred copy that the tiles refract
 
         public bool Editing { get; private set; }
@@ -81,11 +82,27 @@ namespace ControlCentre
                 else if (Editing) SetEditing(false);
                 else Dismiss();
             };
-            Deactivated += (_, _) => { if (!busy && !Editing && IsVisible) Dismiss(); };
+            Deactivated += (_, _) =>
+            {
+                if (busy || Editing || closing || !IsVisible) return;
+                lostFocusAt = Environment.TickCount64;
+                Dismiss();
+            };
+            // Alt+F4 would destroy the window for good. Quitting the app ignores Cancel.
+            Closing += (_, e) => { e.Cancel = true; Dismiss(); };
             tick.Tick += (_, _) => { if (MixerOpen) RefreshMixer(); else foreach (var v in views) v.Refresh(); };
         }
 
         public void Toggle() { if (IsVisible && !closing) Dismiss(); else Open(); }
+
+        // For the tray icon and taskbar pin on another screen: the click itself takes the focus and
+        // so has already closed the overlay by the time it gets here. Don't open it straight back up.
+        public void ToggleFromClick(int withinMs)
+        {
+            var closedByClick = lostFocusAt != 0 && Environment.TickCount64 - lostFocusAt < withinMs;
+            lostFocusAt = 0;
+            if (!closedByClick) Toggle();
+        }
 
         public void Open()
         {
@@ -97,6 +114,7 @@ namespace ControlCentre
             // Capture before showing, so we don't photograph ourselves.
             StopLive();
             if (!IsVisible) using (var shot = Capture(bounds)) Photograph(shot);
+            else backdrop.Source = still;   // the live picture may be about to be thrown away
 
             var hwnd = new WindowInteropHelper(this).EnsureHandle();
             SetWindowPos(hwnd, (IntPtr)(-1), bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0010);
@@ -128,9 +146,9 @@ namespace ControlCentre
             Animate(false, () =>
             {
                 if (!closing) return;
-                closing = false;
                 StopLive();
                 Hide();
+                closing = false;   // after Hide, which also takes the focus away
                 backdrop.Source = null;
                 glass = null;
                 board.Children.Clear();
