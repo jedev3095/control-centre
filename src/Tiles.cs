@@ -56,7 +56,6 @@ namespace ControlCentre
     internal static class Ui
     {
         public const double Cell = 84, Gap = 16, WidgetRadius = 44, Bevel = 20;
-        public static readonly FontFamily Icons = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
         // SF Pro can't be shipped with the app, so it is read from the settings folder
         // (or an installed copy) when present, with the bundled Inter as the fallback.
         private static FontFamily Font(string apple, string bundled)
@@ -101,10 +100,9 @@ namespace ControlCentre
             return g;
         }
 
-        public static TextBlock Glyph(string glyph, double size, Brush brush = null) => new TextBlock
+        public static Icon Glyph(string glyph, double size, Brush brush = null) => new Icon
         {
-            Text = glyph, FontFamily = Icons, FontSize = size, Foreground = brush ?? White,
-            FontWeight = FontWeights.Bold,
+            Text = glyph, FontSize = size, Foreground = brush ?? White,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             IsHitTestVisible = false,
         };
@@ -215,7 +213,6 @@ namespace ControlCentre
                 label.TextWrapping = TextWrapping.Wrap;
                 icon.HorizontalAlignment = HorizontalAlignment.Left;
                 icon.Width = Ui.Cell;
-                icon.TextAlignment = TextAlignment.Center;
                 root.Children.Add(icon);
                 root.Children.Add(label);
             }
@@ -450,13 +447,13 @@ namespace ControlCentre
                 {
                     title.Text = "Not Playing"; artist.Text = ""; shown = "";
                     art.Background = Ui.Glass; art.Child = Ui.Glyph("\uE8D6", 20, Ui.Dim);
-                    ((TextBlock)play.Child).Text = "\uF5B0";
+                    ((Icon)play.Child).Text = "\uF5B0";
                     return;
                 }
                 try
                 {
                     var playing = s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-                    ((TextBlock)play.Child).Text = playing ? "\uF8AE" : "\uF5B0";
+                    ((Icon)play.Child).Text = playing ? "\uF8AE" : "\uF5B0";
                     var p = await s.TryGetMediaPropertiesAsync();
                     if (p == null) return;
                     title.Text = string.IsNullOrEmpty(p.Title) ? "Unknown" : p.Title;
