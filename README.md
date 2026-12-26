@@ -25,6 +25,8 @@ It isn't code-signed, so Windows may warn you the first time: click **More info 
 Right-click the tray icon for **Start with Windows**.
 
 ## Settings
+To change the shortcut, right-click the tray icon and choose **Change shortcut**.
+
 `%APPDATA%\ControlCentre\config.json` holds the layout, `Hotkey`, `Scale` and `Blur`. Quit from the tray before editing it.
 
 ## Font

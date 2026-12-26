@@ -11,7 +11,6 @@ namespace ControlCentre
 {
     internal static class Program
     {
-        [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
         [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(long point, uint flags);
 
         private const string Id = "Local\\ControlCentre.9f2c";
@@ -41,15 +40,36 @@ namespace ControlCentre
 
             ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => app.Dispatcher.BeginInvoke(new Action(overlay.Toggle)), null, -1, false);
 
-            using var tray = Tray(app, overlay, config);
             var messages = new HwndSource(new HwndSourceParameters("ControlCentreHotkey") { WindowStyle = 0 });
             messages.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
             {
                 if (msg == 0x0312) { overlay.Toggle(); handled = true; }
                 return IntPtr.Zero;
             });
-            if (!TryHotkey(config.Hotkey, out var mods, out var vk) || !RegisterHotKey(messages.Handle, 1, mods | 0x4000, vk))
-                tray.ShowBalloonTip(5000, "Control Centre", $"The shortcut {config.Hotkey} is unavailable. Click the tray icon instead, or change it in config.json.", Forms.ToolTipIcon.Warning);
+            var hotkey = new Hotkey(messages.Handle);
+
+            ShortcutWindow dialog = null;
+            void ChangeShortcut()
+            {
+                if (dialog != null) { dialog.Activate(); return; }
+                if (overlay.IsVisible) overlay.Dismiss();
+                hotkey.Clear();   // so the current keys reach the window instead of opening the control centre
+                var saved = false;
+                dialog = new ShortcutWindow(config.Hotkey, text =>
+                {
+                    if (!hotkey.Set(text)) { hotkey.Clear(); return false; }
+                    config.Hotkey = text;
+                    config.Save();
+                    return saved = true;
+                });
+                dialog.Closed += (_, _) => { dialog = null; if (!saved) hotkey.Set(config.Hotkey); };
+                dialog.Show();
+                dialog.Activate();
+            }
+
+            using var tray = Tray(app, overlay, config, ChangeShortcut);
+            if (!hotkey.Set(config.Hotkey))
+                tray.ShowBalloonTip(5000, "Control Centre", $"The shortcut {config.Hotkey} is unavailable. Right-click the tray icon to change it.", Forms.ToolTipIcon.Warning);
 
             if (!args.Contains("--background")) app.Dispatcher.BeginInvoke(new Action(overlay.Open));
             var code = app.Run();
@@ -78,7 +98,7 @@ namespace ControlCentre
             return vk != 0;
         }
 
-        private static Forms.NotifyIcon Tray(Application app, Overlay overlay, Config config)
+        private static Forms.NotifyIcon Tray(Application app, Overlay overlay, Config config, Action changeShortcut)
         {
             var bitmap = new System.Drawing.Bitmap(32, 32);
             using (var g = System.Drawing.Graphics.FromImage(bitmap))
@@ -99,6 +119,7 @@ namespace ControlCentre
             live.CheckedChanged += (_, _) => { config.Live = live.Checked; config.Save(); };
             menu.Items.Add(live);
             menu.Items.Add("Settings folder", null, (_, _) => Shell.Open(Config.Folder));
+            menu.Items.Add("Change shortcut\u2026", null, (_, _) => changeShortcut());
             menu.Items.Add("Quit", null, (_, _) => app.Shutdown());
 
             var tray = new Forms.NotifyIcon
@@ -242,6 +263,8 @@ namespace ControlCentre
             Check("bad config is repaired", bad.Scale == 1 && bad.Blur == 2 && bad.Tiles.Count == 2 && Valid(bad));
 
             Check("hotkey parses", TryHotkey("Ctrl+Alt+C", out var m, out var k) && m == 3 && k == 'C');
+            Check("pressed keys round trip", TryHotkey(Hotkey.Describe(Key.D1, ModifierKeys.Control | ModifierKeys.Shift), out m, out k) && m == 6 && k == '1');
+            Check("plain keys refused", Hotkey.Describe(Key.A, ModifierKeys.None) == null && Hotkey.Describe(Key.A, ModifierKeys.Shift) == null && Hotkey.Describe(Key.F9, ModifierKeys.None) == "F9");
             Check("bad hotkey rejected", !TryHotkey("Ctrl+Banana", out _, out _) && !TryHotkey("", out _, out _));
 
             System.IO.File.WriteAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "selftest.log"), log.ToString());
