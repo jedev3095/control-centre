@@ -29,21 +29,24 @@ namespace ControlCentre
     }
 
     // ---- Core Audio ------------------------------------------------------------
-    internal static class Audio
+    internal static partial class Audio
     {
         [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] private class Enumerator { }
 
         [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         private interface IMMDeviceEnumerator
         {
-            int EnumAudioEndpoints(int flow, int mask, out IntPtr devices);
+            int EnumAudioEndpoints(int flow, int mask, out IMMDeviceCollection devices);
             [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device);
+            int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
         }
 
         [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         private interface IMMDevice
         {
             int Activate(ref Guid iid, int ctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o);
+            int OpenPropertyStore(int access, out IPropertyStore store);
+            int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
         }
 
         [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

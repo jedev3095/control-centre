@@ -58,6 +58,9 @@ namespace ControlCentre
             panel.Children.Add(board);
             panel.Children.Add(toolbar);
             scaled.Children.Add(panel);
+            mixer.RenderTransform = pop;
+            mixer.RenderTransformOrigin = new Point(0.5, 0.5);
+            scaled.Children.Add(mixer);
             root.Children.Add(backdrop);
             root.Children.Add(dim);
             root.Children.Add(scaled);
@@ -67,18 +70,19 @@ namespace ControlCentre
             root.MouseLeftButtonUp += (_, e) =>
             {
                 if (e.OriginalSource != dim) return;
-                if (Editing) SetEditing(false); else Dismiss();
+                if (MixerOpen) CloseMixer(); else if (Editing) SetEditing(false); else Dismiss();
             };
-            root.MouseRightButtonUp += (_, e) => { if (e.OriginalSource == dim) SetEditing(!Editing); };
+            root.MouseRightButtonUp += (_, e) => { if (e.OriginalSource == dim && !MixerOpen) SetEditing(!Editing); };
             KeyDown += (_, e) =>
             {
                 if (e.Key != Key.Escape) return;
                 if (sheet.Visibility == Visibility.Visible) CloseSheet();
+                else if (MixerOpen) CloseMixer();
                 else if (Editing) SetEditing(false);
                 else Dismiss();
             };
             Deactivated += (_, _) => { if (!busy && !Editing && IsVisible) Dismiss(); };
-            tick.Tick += (_, _) => { foreach (var v in views) v.Refresh(); };
+            tick.Tick += (_, _) => { if (MixerOpen) RefreshMixer(); else foreach (var v in views) v.Refresh(); };
         }
 
         public void Toggle() { if (IsVisible && !closing) Dismiss(); else Open(); }
@@ -105,6 +109,7 @@ namespace ControlCentre
             screenSize = new Size(bounds.Width / dpi.DpiScaleX, bounds.Height / dpi.DpiScaleY);
             Editing = false;
             CloseSheet();
+            CloseMixer();
             Rebuild();
             Activate();
             SetForegroundWindow(hwnd);
@@ -189,6 +194,7 @@ namespace ControlCentre
             BuildToolbar();
             FitToScreen();
             ApplyGlass();
+            ApplyMixerGlass();
         }
 
         // Worked out from the layout rather than asked of WPF, so the open animation can't skew it.
@@ -280,6 +286,7 @@ namespace ControlCentre
             Editing = editing;
             Rebuild();
             if (sheetName == "gallery") ShowGallery();
+            if (sheetName == "mixer") OpenMixer();
             if (sheetName == "editor") ShowTileOptions(config.Tiles.First(t => t.Type == "custom"));
 
             Content = null;

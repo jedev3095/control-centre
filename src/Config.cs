@@ -93,7 +93,7 @@ namespace ControlCentre
             Add("mute", 2, 2); Add("mic", 3, 2); Add("darkmode", 2, 3); Add("awake", 3, 3);
             Add("system", 4, 2, 2, 2);
             Add("screenshot", 6, 2); Add("calculator", 7, 2); Add("lock", 6, 3); Add("sleep", 7, 3);
-            Add("settings", 0, 4); Add("explorer", 1, 4); Add("taskmgr", 2, 4); Add("project", 3, 4);
+            Add("mixer", 0, 5); Add("settings", 0, 4); Add("explorer", 1, 4); Add("taskmgr", 2, 4); Add("project", 3, 4);
             c.Tiles.Add(new TileConfig { Type = "custom", Col = 4, Row = 4, W = 2, H = 1, Label = "YouTube", Glyph = "\uE714", Target = "https://www.youtube.com", Color = "#FF453A" });
             Add("restart", 6, 4); Add("shutdown", 7, 4);
             return c;

@@ -67,6 +67,32 @@ namespace ControlCentre
   </Setter>
 </Style>");
 
+        // Ready-made addresses that open one particular page. Any other app address works too.
+        private static readonly (string Name, string Target, string Args, string Glyph)[] Pages =
+        {
+            ("Mouse", "ms-settings:mousetouchpad", "", "\uE962"),
+            ("Pointer options", "control.exe", "main.cpl,,2", "\uE962"),
+            ("Sound", "ms-settings:sound", "", "\uE767"),
+            ("Display", "ms-settings:display", "", "\uE7F4"),
+            ("Bluetooth", "ms-settings:bluetooth", "", "\uE702"),
+            ("Wi-Fi", "ms-settings:network-wifi", "", "\uE701"),
+            ("Network", "ms-settings:network", "", "\uE774"),
+            ("Keyboard", "ms-settings:typing", "", "\uE765"),
+            ("Installed apps", "ms-settings:appsfeatures", "", "\uE71D"),
+            ("Default apps", "ms-settings:defaultapps", "", "\uE71D"),
+            ("Startup apps", "ms-settings:startupapps", "", "\uE7E8"),
+            ("Storage", "ms-settings:storagesense", "", "\uEDA2"),
+            ("Power", "ms-settings:powersleep", "", "\uE945"),
+            ("Personalise", "ms-settings:personalization", "", "\uE771"),
+            ("Windows Update", "ms-settings:windowsupdate", "", "\uE777"),
+            ("Notifications", "ms-settings:notifications", "", "\uEA8F"),
+            ("Game Mode", "ms-settings:gaming-gamemode", "", "\uE7FC"),
+            ("About this PC", "ms-settings:about", "", "\uE946"),
+            ("Device Manager", "devmgmt.msc", "", "\uE772"),
+            ("Downloads", "shell:Downloads", "", "\uE896"),
+            ("Steam library", "steam://open/games", "", "\uE8F1"),
+        };
+
         private FrameworkElement EditWrapper(TileView view)
         {
             var tile = view.Config;
@@ -185,11 +211,12 @@ namespace ControlCentre
         // ---- sheets (drawn inside the overlay so focus never leaves) -------------
         private StackPanel OpenSheet(string title, double width)
         {
+            sheetReady = DateTime.MinValue;
             sheet.Children.Clear();
             sheet.Visibility = Visibility.Visible;
             sheet.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = SlimScrollBar;
             var shade = new Border { Background = Ui.Brush("#88000000") };
-            shade.MouseLeftButtonUp += (_, e) => { e.Handled = true; CloseSheet(); };
+            shade.MouseLeftButtonUp += (_, e) => { e.Handled = true; if (DateTime.UtcNow >= sheetReady) CloseSheet(); };
             sheet.Children.Add(shade);
 
             var body = new StackPanel();
@@ -205,6 +232,30 @@ namespace ControlCentre
                 Child = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
             });
             return body;
+        }
+
+        private DateTime sheetReady;   // clicks on the sheet and behind it are ignored until then
+
+        public void Confirm(string question, string action, Action confirmed)
+        {
+            var body = OpenSheet(question, 360);
+            // So the second half of a double-click can neither confirm nor cancel.
+            sheetReady = DateTime.UtcNow.AddMilliseconds(500);
+            body.Children.Add(Ui.Label("Unsaved work may be lost.", 14, Ui.Dim));
+
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 22, 0, 0) };
+            var cancel = Ui.Pill(140, 40, Centered(Ui.Label("Cancel", 14)), () => { if (DateTime.UtcNow >= sheetReady) CloseSheet(); });
+            var yes = Ui.Pill(140, 40, Centered(Ui.Label(action, 14)), () =>
+            {
+                if (DateTime.UtcNow < sheetReady) return;
+                CloseSheet();
+                confirmed();
+            });
+            yes.Background = Ui.Brush("#FF453A");
+            cancel.Margin = new Thickness(0, 0, 10, 0);
+            buttons.Children.Add(cancel);
+            buttons.Children.Add(yes);
+            body.Children.Add(buttons);
         }
 
         private void CloseSheet()
@@ -258,6 +309,8 @@ namespace ControlCentre
             var color = tile.Color;
             var glyph = tile.Glyph;
             TextBox label = null, target = null, args = null;
+            WrapPanel pageList = null;
+            Action<IEnumerable<string>> addIcons = null;
 
             TextBox Field(string title, string value)
             {
@@ -320,13 +373,38 @@ namespace ControlCentre
                     }
                     finally { busy = false; }
                 });
-                browse.HorizontalAlignment = HorizontalAlignment.Left;
-                browse.Margin = new Thickness(0, -4, 0, 12);
-                body.Children.Add(browse);
+                var pick = Ui.Pill(160, 34, Centered(Ui.Label("Windows page\u2026", 13)),
+                    () => pageList.Visibility = pageList.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible);
+                pick.Margin = new Thickness(8, 0, 0, 0);
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, -4, 0, 12) };
+                row.Children.Add(browse);
+                row.Children.Add(pick);
+                body.Children.Add(row);
+
+                pageList = new WrapPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 0, 6) };
+                foreach (var page in Pages)
+                {
+                    var p = page;
+                    var chipText = Ui.Label(p.Name, 12);
+                    chipText.Margin = new Thickness(12, 0, 12, 0);
+                    var chip = Ui.Pill(30, 30, Centered(chipText), () =>
+                    {
+                        label.Text = p.Name;
+                        target.Text = p.Target;
+                        args.Text = p.Args;
+                        glyph = p.Glyph;
+                        addIcons(Array.Empty<string>());   // moves the ring to the new icon, if it is listed
+                        pageList.Visibility = Visibility.Collapsed;
+                    });
+                    chip.Width = double.NaN;   // sized to its text
+                    chip.Margin = new Thickness(0, 0, 7, 7);
+                    pageList.Children.Add(chip);
+                }
+                body.Children.Add(pageList);
                 args = Field("Arguments (optional)", tile.Args);
-                var icons = Glyphs.Where(ControlCentre.Icon.Exists).ToList();
+                var icons = Glyphs.Concat(Pages.Select(p => p.Glyph)).Distinct().Where(ControlCentre.Icon.Exists).ToList();
                 if (!string.IsNullOrEmpty(glyph) && !icons.Contains(glyph)) icons.Insert(0, glyph);   // chosen from the full set earlier
-                var addIcons = Choices("Icon", icons, (x, choose) => Ui.Pill(34, 34, Ui.Glyph(x, 15), choose), () => glyph, x => glyph = x, 170);
+                addIcons = Choices("Icon", icons, (x, choose) => Ui.Pill(34, 34, Ui.Glyph(x, 15), choose), () => glyph, x => glyph = x, 170);
                 Border showAll = null;
                 showAll = Ui.Pill(150, 34, Centered(Ui.Label("Show all icons", 13)), () =>
                 {

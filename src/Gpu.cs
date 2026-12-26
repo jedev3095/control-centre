@@ -130,6 +130,7 @@ float4 Glass(float4 position : SV_Position) : SV_Target
         private readonly ID3D11Query finished;
         private readonly int smallWidth, smallHeight;
         private bool captured;
+        private long retryAt;
 
         public IntPtr Monitor { get; }
         public int Width { get; }
@@ -247,10 +248,10 @@ float4 Glass(float4 position : SV_Position) : SV_Target
         // Takes the newest screen image if there is one. Never waits.
         public bool Capture()
         {
-            if (duplication == null) return false;
+            if (duplication == null && !Reconnect()) return false;
             var result = duplication.AcquireNextFrame(0, out var info, out var resource);
             if (result == Vortice.DXGI.ResultCode.WaitTimeout) return false;
-            if (result == Vortice.DXGI.ResultCode.AccessLost) { Start(); return false; }   // mode change, lock screen, UAC
+            if (result == Vortice.DXGI.ResultCode.AccessLost) { Stop(); return false; }   // mode change, lock screen, UAC
             result.CheckError();
             try
             {
@@ -270,6 +271,18 @@ float4 Glass(float4 position : SV_Position) : SV_Target
         }
 
         public bool HasImage => captured;
+
+        // Windows refuses capture while the lock screen or a UAC prompt is up, so keep trying.
+        // The last picture stays on screen in the meantime.
+        private bool Reconnect()
+        {
+            if (Environment.TickCount64 < retryAt) return false;
+            retryAt = Environment.TickCount64 + 500;
+            try { duplication = output.DuplicateOutput(device); }
+            catch (SharpGen.Runtime.SharpGenException e) when (e.ResultCode.Code == unchecked((int)0x80070005)   // access denied
+                || e.ResultCode == Vortice.DXGI.ResultCode.AccessLost) { return false; }
+            return true;
+        }
 
         // Quarter size, then two Gaussian blurs: a light one for the glass and a heavier one behind it.
         private void Soften()

@@ -32,6 +32,7 @@ namespace ControlCentre
             new("calendar",     "Calendar",     "\uE787", "#FF453A", new[] { (2, 2) }),
             new("system",       "System",       "\uE9D9", "#30D158", new[] { (2, 2), (4, 2) }),
             new("custom",       "My button",    "\uE710", "#0A84FF", Button),
+            new("mixer",        "Volume mixer", "\uE9E9", "#0A84FF", Button),
             new("mute",         "Mute",         "\uE74F", "#FF453A", Button),
             new("mic",          "Mic off",      "\uE720", "#FF9F0A", Button),
             new("darkmode",     "Dark mode",    "\uE793", "#5E5CE6", Button),
@@ -156,9 +157,11 @@ namespace ControlCentre
         bool Editing { get; }
         System.Drawing.Point MonitorPoint { get; }
         void Dismiss();
+        void OpenMixer();
+        void Confirm(string question, string action, Action confirmed);
     }
 
-    internal sealed class TileView : Grid
+    internal sealed class TileView : Grid, IGlass
     {
         public TileConfig Config { get; }
         public Action Refresh { get; private set; } = () => { };
@@ -169,6 +172,7 @@ namespace ControlCentre
 
         public void SetLens(ImageSource image) => lens.Background = new ImageBrush(image);
         public void ClearLens() => lens.Background = null;
+        public double CornerSize => Ui.Corner(Config.W, Config.H);
 
         public TileView(TileConfig config, IHost host)
         {
@@ -230,29 +234,18 @@ namespace ControlCentre
                 _ => null,
             };
 
-            var armed = false;
             Refresh = () =>
             {
                 var on = state?.Invoke() == true;
                 // iOS style: an active control turns white with a coloured icon.
-                surface.Background = armed ? new SolidColorBrush(Accent) : on ? Ui.White : root.IsMouseOver && !host.Editing ? Ui.TintHover : Ui.Tint;
-                var fg = on && !armed ? new SolidColorBrush(Accent)
-                    : !armed && Config.Color != null ? new SolidColorBrush(Accent) : Ui.White;
+                surface.Background = on ? Ui.White : root.IsMouseOver && !host.Editing ? Ui.TintHover : Ui.Tint;
+                var fg = on || Config.Color != null ? new SolidColorBrush(Accent) : Ui.White;
                 icon.Foreground = fg;
-                label.Foreground = on && !armed ? Ui.Brush("#1C1C1E") : Ui.White;
+                label.Foreground = on ? Ui.Brush("#1C1C1E") : Ui.White;
                 if (Config.Type == "mic") icon.Text = on ? "\uF781" : def.Glyph;
-                label.Text = armed ? "Tap again" : name;
             };
 
-            var disarm = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-            disarm.Tick += (_, _) => { armed = false; disarm.Stop(); Refresh(); };
-
-            Click(root, () =>
-            {
-                if (Config.Type is "restart" or "shutdown" && !armed) { armed = true; disarm.Start(); Refresh(); return; }
-                Run();
-                Refresh();
-            });
+            Click(root, () => { Run(); Refresh(); });
             Refresh();
             return root;
         }
@@ -263,6 +256,7 @@ namespace ControlCentre
             switch (Config.Type)
             {
                 case "custom": if (!string.IsNullOrWhiteSpace(Config.Target)) Launch(Config.Target, Config.Args); break;
+                case "mixer": host.OpenMixer(); break;
                 case "mute": Audio.ToggleMute(0); break;
                 case "mic": Audio.ToggleMute(1); break;
                 case "darkmode": SystemToggles.DarkMode = !SystemToggles.DarkMode; break;
@@ -280,8 +274,8 @@ namespace ControlCentre
                 case "cast": Launch("ms-settings-connectabledevices:devicediscovery"); break;
                 case "lock": host.Dismiss(); SystemToggles.Lock(); break;
                 case "sleep": host.Dismiss(); SystemToggles.Sleep(); break;
-                case "restart": Launch("shutdown.exe", "/r /t 0"); break;
-                case "shutdown": Launch("shutdown.exe", "/s /t 0"); break;
+                case "restart": host.Confirm("Restart your PC?", "Restart", () => Launch("shutdown.exe", "/r /t 0")); break;
+                case "shutdown": host.Confirm("Shut down your PC?", "Shut down", () => Launch("shutdown.exe", "/s /t 0")); break;
             }
         }
 

@@ -90,25 +90,26 @@ namespace ControlCentre
 
                 var density = (float)VisualTreeHelper.GetDpi(this).DpiScaleX;
                 shapes.Clear();
-                foreach (var view in views)
+                foreach (var (element, surface) in GlassSurfaces())
                 {
-                    if (!view.IsDescendantOf(root)) continue;
-                    // Where the tile is right now, so the glass follows the open animation and dragging.
-                    var area = view.TransformToAncestor(root).TransformBounds(new Rect(0, 0, view.Width, view.Height));
-                    var scale = area.Width / view.Width;
+                    if (!element.IsDescendantOf(root) || element.ActualWidth == 0) continue;
+                    // Where it is right now, so the glass follows the open animation and dragging.
+                    var area = element.TransformToAncestor(root).TransformBounds(new Rect(0, 0, element.Width, element.Height));
+                    var scale = area.Width / element.Width;
                     shapes.Add(new GlassShape((float)area.X * density, (float)area.Y * density, (float)area.Width * density, (float)area.Height * density,
-                        (float)(Ui.Corner(view.Config.W, view.Config.H) * scale) * density, (float)(Ui.Bevel * scale) * density));
+                        (float)(surface.CornerSize * scale) * density, (float)(Ui.Bevel * scale) * density));
                 }
                 if (SkipUnchanged && !fresh && showingLive && shapes.SequenceEqual(drawn)) return;
 
                 gpu.Draw(CollectionsMarshal.AsSpan(shapes), density);
+                if (showingLive && !shapes.SequenceEqual(drawn)) foreach (var (_, surface) in GlassSurfaces()) surface.ClearLens();
                 drawn = shapes.ToArray();
                 LiveFrames++;
                 if (!showingLive)
                 {
                     showingLive = true;
                     backdrop.Source = gpu.Image;
-                    foreach (var view in views) view.ClearLens();
+                    foreach (var (_, surface) in GlassSurfaces()) surface.ClearLens();
                 }
             }
             catch (Exception e) { Fail(new System.Windows.Interop.WindowInteropHelper(this).Handle, e); }

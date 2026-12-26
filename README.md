@@ -14,9 +14,13 @@ It isn't code-signed, so Windows may warn you the first time: click **More info 
 | Move | Drag a tile; others move out of the way |
 | Resize / colour / remove | The badges on each tile in edit mode |
 | Add controls, apps, websites | Edit mode → **Add a control** |
+| Open one page of Windows or an app | Custom button → **Windows page…**, or type an address such as `ms-settings:mousetouchpad` or `steam://open/games` into **Opens** |
 | Overall size | Edit mode → **Smaller** / **Bigger** |
 | Volume / brightness | Drag or scroll on the slider |
-| Restart / shut down | Click twice |
+| Volume of each app | **Volume mixer** button; `Esc` or **Done** to go back |
+| Switch speakers or headphones | In the volume mixer, click the device name |
+| Send one app to another device | In the volume mixer, the button under its mute button |
+| Restart / shut down | Click, then confirm |
 
 Right-click the tray icon for **Start with Windows**.
 
