@@ -91,6 +91,7 @@ namespace ControlCentre
             MonitorPoint = new Draw.Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
 
             // Capture before showing, so we don't photograph ourselves.
+            StopLive();
             if (!IsVisible) using (var shot = Capture(bounds)) Photograph(shot);
 
             var hwnd = new WindowInteropHelper(this).EnsureHandle();
@@ -110,6 +111,7 @@ namespace ControlCentre
             Focus();
             Animate(true, null);
             tick.Start();
+            StartLive(hwnd, bounds);
         }
 
         public void Dismiss()
@@ -122,6 +124,7 @@ namespace ControlCentre
             {
                 if (!closing) return;
                 closing = false;
+                StopLive();
                 Hide();
                 backdrop.Source = null;
                 glass = null;
@@ -191,7 +194,7 @@ namespace ControlCentre
         // Worked out from the layout rather than asked of WPF, so the open animation can't skew it.
         private void ApplyGlass()
         {
-            if (glass == null) return;
+            if (glass == null || showingLive) return;
             panel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             var s = zoom.ScaleX;
             var left = (screenSize.Width - board.Width * s) / 2;
@@ -248,7 +251,7 @@ namespace ControlCentre
         private void Photograph(Draw.Bitmap shot)
         {
             var radius = Math.Max(1, (int)Math.Round(3 * config.Blur));
-            backdrop.Source = Snapshot.Make(shot, 4, radius, 1.25, 0.76, 6).ToImage();
+            backdrop.Source = still = Snapshot.Make(shot, 4, radius, 1.25, 0.76, 6).ToImage();
             glass = Snapshot.Make(shot, 2, Math.Max(1, (int)Math.Round(3 * config.Blur)), 1.6, 0.74, 30);
         }
 

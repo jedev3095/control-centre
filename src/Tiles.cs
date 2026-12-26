@@ -13,7 +13,10 @@ using Windows.Media.Control;
 
 namespace ControlCentre
 {
-    public sealed record TileDef(string Type, string Name, string Glyph, string Color, (int W, int H)[] Sizes);
+    public sealed record TileDef(string Type, string Name, string Glyph, string Color, (int W, int H)[] Sizes)
+    {
+        public bool IsButton => Sizes[0] == (1, 1);
+    }
 
     public static class Catalog
     {
@@ -165,6 +168,7 @@ namespace ControlCentre
         private readonly Border lens = new Border();
 
         public void SetLens(ImageSource image) => lens.Background = new ImageBrush(image);
+        public void ClearLens() => lens.Background = null;
 
         public TileView(TileConfig config, IHost host)
         {

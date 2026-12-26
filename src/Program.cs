@@ -12,6 +12,7 @@ namespace ControlCentre
     internal static class Program
     {
         [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
+        [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(long point, uint flags);
 
         private const string Id = "Local\\ControlCentre.9f2c";
 
@@ -20,6 +21,8 @@ namespace ControlCentre
         {
             if (args.Length >= 2 && args[0] == "--render") return Render(args);
             if (args.Length == 1 && args[0] == "--selftest") return SelfTest();
+            if (args.Length == 2 && args[0] == "--livetest") return LiveTest(args[1]);
+            if (args.Length == 2 && args[0] == "--gputest") return GpuTest(args[1]);
 
             // A second launch just asks the running copy to toggle, so a taskbar pin works as a button.
             using var signal = new EventWaitHandle(false, EventResetMode.AutoReset, Id + ".toggle");
@@ -38,7 +41,7 @@ namespace ControlCentre
 
             ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => app.Dispatcher.BeginInvoke(new Action(overlay.Toggle)), null, -1, false);
 
-            using var tray = Tray(app, overlay);
+            using var tray = Tray(app, overlay, config);
             var messages = new HwndSource(new HwndSourceParameters("ControlCentreHotkey") { WindowStyle = 0 });
             messages.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
             {
@@ -75,7 +78,7 @@ namespace ControlCentre
             return vk != 0;
         }
 
-        private static Forms.NotifyIcon Tray(Application app, Overlay overlay)
+        private static Forms.NotifyIcon Tray(Application app, Overlay overlay, Config config)
         {
             var bitmap = new System.Drawing.Bitmap(32, 32);
             using (var g = System.Drawing.Graphics.FromImage(bitmap))
@@ -92,6 +95,9 @@ namespace ControlCentre
             var startup = new Forms.ToolStripMenuItem("Start with Windows") { Checked = SystemToggles.StartWithWindows, CheckOnClick = true };
             startup.CheckedChanged += (_, _) => SystemToggles.StartWithWindows = startup.Checked;
             menu.Items.Add(startup);
+            var live = new Forms.ToolStripMenuItem("Live background") { Checked = config.Live, CheckOnClick = true };
+            live.CheckedChanged += (_, _) => { config.Live = live.Checked; config.Save(); };
+            menu.Items.Add(live);
             menu.Items.Add("Settings folder", null, (_, _) => Shell.Open(Config.Folder));
             menu.Items.Add("Quit", null, (_, _) => app.Shutdown());
 
@@ -113,6 +119,85 @@ namespace ControlCentre
             int h = args.Length > 3 && int.TryParse(args[3], out var y) ? y : 960;
             var mode = args.Length > 4 ? args[4] : "";
             new Overlay(Config.Default()).RenderPreview(args[1], w, h, mode != "", mode);
+            return 0;
+        }
+
+        // Opens the overlay for a few seconds, redrawing every frame, and logs the frame rate and
+        // whether screen capture really leaves the overlay out. Saves no settings.
+        private static int LiveTest(string path)
+        {
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var overlay = new Overlay(Config.Load()) { SkipUnchanged = false };
+            var screen = Forms.Screen.FromPoint(Forms.Cursor.Position).Bounds;
+            double Brightness()
+            {
+                using var shot = new System.Drawing.Bitmap(screen.Width, screen.Height);
+                using (var g = System.Drawing.Graphics.FromImage(shot)) g.CopyFromScreen(screen.Location, System.Drawing.Point.Empty, screen.Size);
+                double sum = 0; int n = 0;
+                for (int y = 0; y < shot.Height; y += 16)
+                    for (int x = 0; x < shot.Width; x += 16) { sum += shot.GetPixel(x, y).GetBrightness(); n++; }
+                return sum / n;
+            }
+            app.Dispatcher.BeginInvoke(new Action(async () =>
+            {
+                var before = Brightness();
+                overlay.Open();
+                await System.Threading.Tasks.Task.Delay(1000);
+                var start = overlay.LiveFrames;
+                var cpu = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime;
+                await System.Threading.Tasks.Task.Delay(4000);
+                var frames = overlay.LiveFrames - start;
+                var used = (System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime - cpu).TotalSeconds / 4;
+                var during = Brightness();
+                var seen = overlay.Gpu?.CapturedBrightness() ?? -1;
+                // Then as it normally runs, redrawing only when something on screen changes.
+                overlay.SkipUnchanged = true;
+                var process = System.Diagnostics.Process.GetCurrentProcess();
+                process.Refresh();
+                var idleStart = process.TotalProcessorTime;
+                start = overlay.LiveFrames;
+                await System.Threading.Tasks.Task.Delay(4000);
+                process.Refresh();
+                var idle = (process.TotalProcessorTime - idleStart).TotalSeconds / 4;
+                var idleFrames = overlay.LiveFrames - start;
+                var open = overlay.IsVisible;
+                overlay.Dismiss();
+                System.IO.File.WriteAllText(path,
+                    $"fps {frames / 4.0:F1}\ncpu {used / Environment.ProcessorCount:P1} of {Environment.ProcessorCount} threads\nwith screen as it is: fps {idleFrames / 4.0:F1} cpu {idle / Environment.ProcessorCount:P1}\ncard drawing {overlay.Gpu != null} captured brightness {seen:F3}\nstayed open {open}\nscreen brightness before {before:F3} while open {during:F3}\n");
+                app.Shutdown();
+            }));
+            app.Run();
+            return 0;
+        }
+
+        // Draws a made-up wallpaper with a few glass shapes through the graphics card shaders.
+        private static int GpuTest(string path)
+        {
+            _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var monitor = MonitorFromPoint(0, 1);
+            using var gpu = new GpuBackdrop(monitor, 1);
+            using var wall = new System.Drawing.Bitmap(gpu.Width, gpu.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (var g = System.Drawing.Graphics.FromImage(wall))
+            {
+                g.Clear(System.Drawing.Color.FromArgb(60, 40, 140));
+                var random = new Random(4);
+                for (int i = 0; i < 50; i++)
+                {
+                    using var b = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(random.Next(256), random.Next(256), random.Next(256)));
+                    g.FillEllipse(b, random.Next(gpu.Width), random.Next(gpu.Height), random.Next(80, 500), random.Next(80, 400));
+                }
+                using var stripe = new System.Drawing.Pen(System.Drawing.Color.White, 14);
+                for (int x = -gpu.Height; x < gpu.Width; x += 150) g.DrawLine(stripe, x, gpu.Height, x + gpu.Height, 0);
+            }
+            var shapes = new[]
+            {
+                new GlassShape(700, 450, 260, 260, 62, 28), new GlassShape(980, 450, 260, 260, 62, 28),
+                new GlassShape(700, 740, 118, 260, 59, 28), new GlassShape(842, 740, 118, 260, 59, 28),
+                new GlassShape(980, 740, 118, 118, 59, 28), new GlassShape(1122, 740, 118, 118, 59, 28),
+                new GlassShape(980, 882, 260, 118, 59, 28),
+            };
+            using var result = gpu.Preview(wall, shapes, 1.5f);
+            result.Save(path, System.Drawing.Imaging.ImageFormat.Png);
             return 0;
         }
 

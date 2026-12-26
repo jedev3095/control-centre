@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -13,11 +14,58 @@ namespace ControlCentre
     {
         private static readonly string[] Palette = { null, "#FF453A", "#FF9F0A", "#FFD60A", "#30D158", "#64D2FF", "#0A84FF", "#5E5CE6", "#BF5AF2", "#FF2D55" };
 
+        // Offered first; "Show all icons" adds everything else in the Windows icon font.
         private static readonly string[] Glyphs =
         {
             "\uE710", "\uE774", "\uE8B7", "\uE7FC", "\uE8D6", "\uE714", "\uE715", "\uE8BD", "\uE943", "\uE734",
-            "\uEB51", "\uE80F", "\uE77B", "\uE719", "\uE8A5", "\uE91B", "\uE756", "\uE753", "\uE7BE", "\uE82D",
+            "\uEB51", "\uE80F", "\uE77B", "\uE716", "\uE719", "\uE7BF", "\uE8A5", "\uE91B", "\uE756", "\uE753",
+            "\uE7BE", "\uE82D", "\uE8F1", "\uE713", "\uE721", "\uE722", "\uE720", "\uE767", "\uE768", "\uE8B2",
+            "\uE93C", "\uE7F4", "\uE7F8", "\uE7F6", "\uE95B", "\uE717", "\uE8EA", "\uE787", "\uE823", "\uE916",
+            "\uEA8F", "\uE72E", "\uE785", "\uE8D7", "\uE74D", "\uE896", "\uE898", "\uE71B", "\uE8A7", "\uE70F",
+            "\uE790", "\uE771", "\uE8B9", "\uE90F", "\uEC7A", "\uE9D9", "\uEDA2", "\uE950", "\uE772", "\uE88E",
+            "\uE701", "\uE702", "\uE709", "\uE804", "\uE806", "\uE7C1", "\uE707", "\uE816", "\uE945", "\uEA80",
+            "\uE7E8", "\uE72C", "\uE946", "\uE897", "\uE7BA", "\uE73E", "\uE909", "\uE8C1", "\uE8D2", "\uE8EF",
+            "\uE9F9", "\uE9D2", "\uEB05", "\uE825", "\uE8EC", "\uE7B8", "\uE9E9", "\uEC32", "\uE706", "\uE708",
+            "\uE890", "\uE8C6", "\uE77F", "\uE749", "\uE74E", "\uE8F4", "\uE8FD", "\uE71D", "\uE7C5", "\uE762",
         };
+
+        // A thin floating pill in place of the Windows scroll bar: no track or arrows, brighter under the mouse.
+        private static readonly Style SlimScrollBar = (Style)System.Windows.Markup.XamlReader.Parse(@"
+<Style xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='ScrollBar'>
+  <Setter Property='Width' Value='8'/>
+  <Setter Property='MinWidth' Value='8'/>
+  <Setter Property='Template'>
+    <Setter.Value>
+      <ControlTemplate TargetType='ScrollBar'>
+        <Track x:Name='PART_Track' IsDirectionReversed='True'>
+          <Track.Thumb>
+            <Thumb MinHeight='28'>
+              <Thumb.Template>
+                <ControlTemplate TargetType='Thumb'>
+                  <Border Background='Transparent'>
+                    <Border x:Name='Pill' Width='4' CornerRadius='2' Background='#55FFFFFF' HorizontalAlignment='Right'/>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property='IsMouseOver' Value='True'>
+                      <Setter TargetName='Pill' Property='Width' Value='7'/>
+                      <Setter TargetName='Pill' Property='CornerRadius' Value='3.5'/>
+                      <Setter TargetName='Pill' Property='Background' Value='#99FFFFFF'/>
+                    </Trigger>
+                    <Trigger Property='IsDragging' Value='True'>
+                      <Setter TargetName='Pill' Property='Width' Value='7'/>
+                      <Setter TargetName='Pill' Property='CornerRadius' Value='3.5'/>
+                      <Setter TargetName='Pill' Property='Background' Value='#BBFFFFFF'/>
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </Thumb.Template>
+            </Thumb>
+          </Track.Thumb>
+        </Track>
+      </ControlTemplate>
+    </Setter.Value>
+  </Setter>
+</Style>");
 
         private FrameworkElement EditWrapper(TileView view)
         {
@@ -47,8 +95,9 @@ namespace ControlCentre
                 config.Save();
                 Rebuild();
             });
-            Badge("\uE713", "#E6636366", HorizontalAlignment.Right, VerticalAlignment.Top,
-                tile.Type == "custom" ? "Edit button" : "Colour", () => ShowTileOptions(tile));
+            if (def.IsButton)
+                Badge("\uE713", "#E6636366", HorizontalAlignment.Right, VerticalAlignment.Top,
+                    tile.Type == "custom" ? "Edit button" : "Colour", () => ShowTileOptions(tile));
             if (def.Sizes.Length > 1)
                 Badge("\uE740", "#E60A84FF", HorizontalAlignment.Right, VerticalAlignment.Bottom, "Change size", () =>
                 {
@@ -138,6 +187,7 @@ namespace ControlCentre
         {
             sheet.Children.Clear();
             sheet.Visibility = Visibility.Visible;
+            sheet.Resources[typeof(System.Windows.Controls.Primitives.ScrollBar)] = SlimScrollBar;
             var shade = new Border { Background = Ui.Brush("#88000000") };
             shade.MouseLeftButtonUp += (_, e) => { e.Handled = true; CloseSheet(); };
             sheet.Children.Add(shade);
@@ -224,29 +274,34 @@ namespace ControlCentre
                 return box;
             }
 
-            WrapPanel Choices<T>(string title, T[] options, Func<T, Border> make, Func<T> current, Action<T> pick)
+            // Returns a way to append more options later. Picking only moves the ring, so long lists stay quick.
+            Action<IEnumerable<T>> Choices<T>(string title, IEnumerable<T> options, Func<T, Action, Border> make, Func<T> current, Action<T> pick, double maxHeight = double.PositiveInfinity)
             {
                 var l = Ui.Label(title, 12, Ui.Dim);
                 l.Margin = new Thickness(2, 4, 0, 6);
                 body.Children.Add(l);
-                var wrap = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
-                void Draw()
+                var wrap = new WrapPanel();
+                var all = new List<(T Option, Border Swatch)>();
+                void Ring()
                 {
-                    wrap.Children.Clear();
-                    foreach (var o in options)
+                    foreach (var (option, swatch) in all) swatch.BorderThickness = new Thickness(Equals(option, current()) ? 2.5 : 0);
+                }
+                void Add(IEnumerable<T> more)
+                {
+                    foreach (var o in more)
                     {
                         var option = o;
-                        var b = make(option);
-                        b.BorderThickness = new Thickness(Equals(option, current()) ? 2.5 : 0);
+                        var b = make(option, () => { pick(option); Ring(); });
                         b.BorderBrush = Ui.White;
                         b.Margin = new Thickness(0, 0, 7, 7);
-                        b.MouseLeftButtonUp += (_, _) => { pick(option); Draw(); };
+                        all.Add((option, b));
                         wrap.Children.Add(b);
                     }
+                    Ring();
                 }
-                Draw();
-                body.Children.Add(wrap);
-                return wrap;
+                Add(options);
+                body.Children.Add(new ScrollViewer { Content = wrap, MaxHeight = maxHeight, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new Thickness(0, 0, 0, 10) });
+                return Add;
             }
 
             if (custom)
@@ -269,11 +324,22 @@ namespace ControlCentre
                 browse.Margin = new Thickness(0, -4, 0, 12);
                 body.Children.Add(browse);
                 args = Field("Arguments (optional)", tile.Args);
-                Choices("Icon", Glyphs, x => Ui.Pill(34, 34, Ui.Glyph(x, 15), () => { }), () => glyph, x => glyph = x);
+                var icons = Glyphs.Where(ControlCentre.Icon.Exists).ToList();
+                if (!string.IsNullOrEmpty(glyph) && !icons.Contains(glyph)) icons.Insert(0, glyph);   // chosen from the full set earlier
+                var addIcons = Choices("Icon", icons, (x, choose) => Ui.Pill(34, 34, Ui.Glyph(x, 15), choose), () => glyph, x => glyph = x, 170);
+                Border showAll = null;
+                showAll = Ui.Pill(150, 34, Centered(Ui.Label("Show all icons", 13)), () =>
+                {
+                    showAll.Visibility = Visibility.Collapsed;
+                    addIcons(ControlCentre.Icon.All().Except(icons));
+                });
+                showAll.HorizontalAlignment = HorizontalAlignment.Left;
+                showAll.Margin = new Thickness(0, -4, 0, 12);
+                body.Children.Add(showAll);
             }
-            Choices("Colour", Palette, x =>
+            Choices("Colour", Palette, (x, choose) =>
             {
-                var b = Ui.Pill(30, 30, x == null ? Centered(Ui.Label("A", 12)) : null, () => { });
+                var b = Ui.Pill(30, 30, x == null ? Centered(Ui.Label("A", 12)) : null, choose);
                 if (x != null) b.Background = Ui.Brush(x);
                 b.ToolTip = x == null ? "Default" : null;
                 return b;

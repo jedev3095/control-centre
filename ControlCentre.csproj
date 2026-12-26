@@ -14,6 +14,10 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="src\*.cs" />
+    <PackageReference Include="Vortice.D3DCompiler" Version="3.6.2" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.6.2" />
+    <PackageReference Include="Vortice.Direct3D9" Version="3.6.2" />
+    <PackageReference Include="Vortice.DXGI" Version="3.6.2" />
     <Resource Include="fonts\*.ttf" />
     <Resource Include="fonts\LICENSE.txt" />
     <PackageReference Include="System.Management" Version="8.0.0" />

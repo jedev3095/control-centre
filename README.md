@@ -26,8 +26,12 @@ Right-click the tray icon for **Start with Windows**.
 ## Font
 The app uses Apple's SF Pro if `SF-Pro-Text-*.otf` and `SF-Pro-Display-*.otf` are in `%APPDATA%\ControlCentre\fonts`, and the bundled Inter (SIL Open Font License) otherwise. SF Pro comes under Apple's licence and is not part of this project.
 
+## Libraries
+The live background uses [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) (MIT licence, Copyright (c) Amer Koleci and contributors).
+
 ## Limits
-- The blurred background is a snapshot taken when it opens, so video behind it appears paused.
+- The background stays live while open. To do that the overlay is hidden from screen capture, so it doesn't show in screenshots, recordings or screen shares. Untick **Live background** in the tray menu to use a still picture instead.
+- Copy-protected video may look black behind it.
 - Brightness needs a laptop screen, or a monitor with DDC/CI turned on.
 - Night light, Do not disturb and Cast open the matching Windows page; Windows has no public switch for them.
 

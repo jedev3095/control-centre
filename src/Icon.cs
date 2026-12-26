@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 
@@ -20,6 +22,15 @@ namespace ControlCentre
         public string Text { get => (string)GetValue(TextProperty); set => SetValue(TextProperty, value); }
         public Brush Foreground { get => (Brush)GetValue(ForegroundProperty); set => SetValue(ForegroundProperty, value); }
         public double FontSize { get; init; } = 24;
+
+        private static IDictionary<int, ushort> Map =>
+            Face.TryGetGlyphTypeface(out var font) ? font.CharacterToGlyphMap : new Dictionary<int, ushort>();
+
+        public static bool Exists(string glyph) => !string.IsNullOrEmpty(glyph) && Map.ContainsKey(glyph[0]);
+
+        // Every icon in the font (they live in the private use area).
+        public static IEnumerable<string> All() =>
+            Map.Keys.Where(c => c >= 0xE000 && c <= 0xF8FF).OrderBy(c => c).Select(c => ((char)c).ToString());
 
         private FormattedText Format() => new FormattedText(Text ?? "", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
             Face, FontSize, Foreground, VisualTreeHelper.GetDpi(this).PixelsPerDip);
