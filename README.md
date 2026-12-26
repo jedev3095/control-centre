@@ -53,3 +53,7 @@ Single-file release:
 ```
 dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish
 ```
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). The bundled Inter font has its own [SIL Open Font License](fonts/LICENSE.txt).
