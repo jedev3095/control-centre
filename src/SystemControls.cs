@@ -19,7 +19,7 @@ namespace ControlCentre
         {
             try
             {
-                Process.Start(new ProcessStartInfo(Environment.ExpandEnvironmentVariables(target), args ?? "") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(Environment.ExpandEnvironmentVariables(target), Environment.ExpandEnvironmentVariables(args ?? "")) { UseShellExecute = true });
             }
             catch (Exception e)
             {

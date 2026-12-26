@@ -54,7 +54,7 @@ The live background uses [Vortice.Windows](https://github.com/amerkoleci/Vortice
 - Power modes need Windows' Balanced power plan.
 - The brightness keys work if the keyboard reports them to Windows in the standard way and the monitor has DDC/CI; many laptops keep them private. Untick **Keyboard brightness keys** in the tray menu to turn this off.
 - An exported layout includes what your own buttons open, so check it before sharing. Importing shows you what each button opens first, and keeps your old layout as `layout-backup.json` in the settings folder.
-- Night light and Do not disturb use internal Windows switches, as there are no public ones. If a Windows update changes them, the buttons open the matching Settings page instead. Cast always opens its Windows page.
+- Night light and Do not disturb use internal Windows switches, as there are no public ones. If a Windows update changes them, the buttons open the matching Settings page instead. The same goes for Night light on a PC where it has never been used: press the button again once Settings has opened. Cast always opens its Windows page.
 
 ## Build
 Needs the .NET 8 SDK.

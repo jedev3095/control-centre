@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -19,7 +20,7 @@ namespace ControlCentre
         public static void Write(string path, IEnumerable<TileConfig> tiles)
         {
             var copy = JsonSerializer.Deserialize<List<TileConfig>>(JsonSerializer.Serialize(tiles));
-            foreach (var t in copy) t.Target = Portable(t.Target);
+            foreach (var t in copy) { t.Target = Portable(t.Target); t.Args = Portable(t.Args); }
             File.WriteAllText(path, JsonSerializer.Serialize(new Contents { Tiles = copy }, new JsonSerializerOptions { WriteIndented = true }));
         }
 
@@ -38,15 +39,18 @@ namespace ControlCentre
         }
 
         // Keeps the user name out of a shared file, and lets the button work on someone else's PC.
-        internal static string Portable(string target)
+        internal static string Portable(string text)
         {
+            if (text == null) return null;
             foreach (var name in new[] { "LOCALAPPDATA", "APPDATA", "USERPROFILE" })
             {
-                var folder = Environment.GetEnvironmentVariable(name);
-                if (!string.IsNullOrEmpty(folder) && target?.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase) == true)
-                    return "%" + name + "%" + target.Substring(folder.Length);
+                var folder = Environment.GetEnvironmentVariable(name)?.TrimEnd('\\');
+                if (string.IsNullOrEmpty(folder)) continue;
+                // Anywhere in the text, with either kind of slash, but not as the start of a longer name.
+                var pattern = string.Join(@"[\\/]+", folder.Split('\\').Select(Regex.Escape)) + @"(?![\w.\-])";
+                text = Regex.Replace(text, pattern, _ => "%" + name + "%", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             }
-            return target;
+            return text;
         }
 
         // Shows hidden characters, so an address can't be made to look like a different one.

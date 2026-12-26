@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
-using System.Threading.Tasks;
 using Microsoft.Win32;
 
 namespace ControlCentre
@@ -10,8 +9,8 @@ namespace ControlCentre
     // page does; Windows watches it and reacts at once. Anything unfamiliar is left alone.
     internal static class NightLight
     {
-        private const string Store = @"Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current";
-        private const string Key = Store + @"\default$windows.data.bluelightreduction.bluelightreductionstate\windows.data.bluelightreduction.bluelightreductionstate";
+        private const string Key = @"Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\" +
+            @"default$windows.data.bluelightreduction.bluelightreductionstate\windows.data.bluelightreduction.bluelightreductionstate";
 
         // The record: Start, time written (Unix seconds), Middle, body length, body, three zeros.
         // The body: Body, then On if night light is on, then Changed and the time it was switched, zero.
@@ -40,39 +39,14 @@ namespace ControlCentre
         {
             try
             {
-                using var k = Registry.CurrentUser.OpenSubKey(Key, true) ?? Create();
-                var data = k?.GetValue("Data");
-                bool on = false;
-                ulong written = 0;
-                // There is no record until night light is first used, which means it is off.
-                if (k != null && data == null) { }
-                else if (Read(data as byte[], out written) is bool read) on = read;
-                else return false;
+                using var k = Registry.CurrentUser.OpenSubKey(Key, true);
+                if (Read(k?.GetValue("Data") as byte[], out var written) is not bool on) return false;
                 // Windows ignores a record that isn't newer than the last.
                 var now = Math.Max((ulong)DateTimeOffset.UtcNow.ToUnixTimeSeconds(), written + 1);
                 k.SetValue("Data", Write(!on, now, (ulong)DateTime.UtcNow.ToFileTimeUtc()), RegistryValueKind.Binary);
-                if (data == null) Task.Run(TurnOnAgain);
                 return true;
             }
             catch { return false; }
-        }
-
-        // Windows answers a brand new record by switching it back off, once. After that it listens.
-        private static async Task TurnOnAgain()
-        {
-            for (int i = 0; i < 20; i++)
-            {
-                await Task.Delay(100);
-                if (State == false) { Toggle(); return; }
-            }
-        }
-
-        // Only where Windows keeps its other records the same way.
-        private static RegistryKey Create()
-        {
-            using var store = Registry.CurrentUser.OpenSubKey(Store);
-            return store != null && Array.Exists(store.GetSubKeyNames(), n => n.StartsWith("default$windows.data.", StringComparison.OrdinalIgnoreCase))
-                ? Registry.CurrentUser.CreateSubKey(Key) : null;
         }
 
         internal static byte[] Write(bool on, ulong written, ulong switched)

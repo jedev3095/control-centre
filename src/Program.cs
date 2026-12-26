@@ -308,6 +308,8 @@ namespace ControlCentre
                 var original = Config.Default();
                 var home = Environment.GetEnvironmentVariable("USERPROFILE");
                 original.Tiles.First(t => t.Type == "custom").Target = home + "\\app.exe";
+                var args = $"--open \"{home}\\Documents\\a b.txt\" --log={home.ToUpperInvariant()}\\AppData\\Local\\x /d {home.Replace('\\', '/')}/y {home}";
+                original.Tiles.First(t => t.Type == "custom").Args = args;
                 LayoutFile.Write(file, original.Tiles);
                 var text = System.IO.File.ReadAllText(file);
                 var back = LayoutFile.Read(file);
@@ -315,6 +317,10 @@ namespace ControlCentre
                     p.First.Type == p.Second.Type && p.First.Col == p.Second.Col && p.First.Row == p.Second.Row && p.First.W == p.Second.W && p.First.H == p.Second.H && p.First.Color == p.Second.Color));
                 Check("export leaves the user folder out", back.First(t => t.Type == "custom").Target == "%USERPROFILE%\\app.exe"
                     && original.Tiles.First(t => t.Type == "custom").Target == home + "\\app.exe" && LayoutFile.Portable(home + "2\\a") == home + "2\\a" && LayoutFile.Portable(null) == null);
+                var shared = back.First(t => t.Type == "custom").Args;
+                Check("export leaves the user folder out of arguments", shared == "--open \"%USERPROFILE%\\Documents\\a b.txt\" --log=%LOCALAPPDATA%\\x /d %USERPROFILE%/y %USERPROFILE%"
+                    && !text.Contains(System.IO.Path.GetFileName(home), StringComparison.OrdinalIgnoreCase) && original.Tiles.First(t => t.Type == "custom").Args == args);
+                Check("shared arguments lead back to the same files", Environment.ExpandEnvironmentVariables(shared).Replace('/', '\\').Equals(args.Replace('/', '\\'), StringComparison.OrdinalIgnoreCase));
                 Check("files that aren't layouts are refused", Refused("hello") && Refused("{}") && Refused("null") && Refused("[]") && Refused("{\"Tiles\":[{\"Type\":\"nope\"}]}") && Refused(new string(' ', 2000000)));
                 Check("hidden characters are shown", LayoutFile.Plain("a\u202Eb\nc") == "a\uFFFDb\uFFFDc" && LayoutFile.Plain(null) == "");
             }
