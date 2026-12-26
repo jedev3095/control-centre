@@ -1,0 +1,32 @@
+# Control Centre
+
+An iOS-style control centre for Windows. Build it (see below), then run `dist\ControlCentre.exe`.
+
+## Use
+| Action | How |
+|---|---|
+| Open / close | `Ctrl+Alt+C`, the tray icon, or run the exe again (so a taskbar pin works) |
+| Close | `Esc` or click the blurred background |
+| Edit mode | Right-click a tile or the background |
+| Move | Drag a tile; others move out of the way |
+| Resize / colour / remove | The badges on each tile in edit mode |
+| Add controls, apps, websites | Edit mode → **Add a control** |
+| Overall size | Edit mode → **Smaller** / **Bigger** |
+| Volume / brightness | Drag or scroll on the slider |
+| Restart / shut down | Click twice |
+
+Right-click the tray icon for **Start with Windows**.
+
+## Settings
+`%APPDATA%\ControlCentre\config.json` holds the layout, `Hotkey`, `Scale` and `Blur`. Quit from the tray before editing it.
+
+## Font
+The app uses Apple's SF Pro if `SF-Pro-Text-*.otf` and `SF-Pro-Display-*.otf` are in `%APPDATA%\ControlCentre\fonts`, and the bundled Inter (SIL Open Font License) otherwise. SF Pro comes under Apple's licence and is not part of this project.
+
+## Limits
+- The blurred background is a snapshot taken when it opens, so video behind it appears paused.
+- Brightness needs a laptop screen, or a monitor with DDC/CI turned on.
+- Night light, Do not disturb and Cast open the matching Windows page; Windows has no public switch for them.
+
+## Build
+Needs the .NET 8 SDK: `dotnet build -c Release -o dist`

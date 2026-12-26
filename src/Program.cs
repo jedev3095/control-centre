@@ -1,0 +1,166 @@
+using System;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
+using Forms = System.Windows.Forms;
+
+namespace ControlCentre
+{
+    internal static class Program
+    {
+        [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
+
+        private const string Id = "Local\\ControlCentre.9f2c";
+
+        [STAThread]
+        private static int Main(string[] args)
+        {
+            if (args.Length >= 2 && args[0] == "--render") return Render(args);
+            if (args.Length == 1 && args[0] == "--selftest") return SelfTest();
+
+            // A second launch just asks the running copy to toggle, so a taskbar pin works as a button.
+            using var signal = new EventWaitHandle(false, EventResetMode.AutoReset, Id + ".toggle");
+            using var mutex = new Mutex(true, Id, out var first);
+            if (!first) { signal.Set(); return 0; }
+
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var config = Config.Load();
+            if (!System.IO.File.Exists(Config.FilePath)) config.Save();
+            var overlay = new Overlay(config);
+            app.DispatcherUnhandledException += (_, e) =>
+            {
+                e.Handled = true;
+                System.IO.File.AppendAllText(System.IO.Path.Combine(Config.Folder, "error.log"), $"{DateTime.Now:s} {e.Exception}\n");
+            };
+
+            ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => app.Dispatcher.BeginInvoke(new Action(overlay.Toggle)), null, -1, false);
+
+            using var tray = Tray(app, overlay);
+            var messages = new HwndSource(new HwndSourceParameters("ControlCentreHotkey") { WindowStyle = 0 });
+            messages.AddHook((IntPtr h, int msg, IntPtr w, IntPtr l, ref bool handled) =>
+            {
+                if (msg == 0x0312) { overlay.Toggle(); handled = true; }
+                return IntPtr.Zero;
+            });
+            if (!TryHotkey(config.Hotkey, out var mods, out var vk) || !RegisterHotKey(messages.Handle, 1, mods | 0x4000, vk))
+                tray.ShowBalloonTip(5000, "Control Centre", $"The shortcut {config.Hotkey} is unavailable. Click the tray icon instead, or change it in config.json.", Forms.ToolTipIcon.Warning);
+
+            if (!args.Contains("--background")) app.Dispatcher.BeginInvoke(new Action(overlay.Open));
+            var code = app.Run();
+            tray.Visible = false;
+            GC.KeepAlive(mutex);
+            return code;
+        }
+
+        internal static bool TryHotkey(string text, out uint mods, out uint vk)
+        {
+            mods = 0; vk = 0;
+            foreach (var part in (text ?? "").Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+                switch (part.ToLowerInvariant())
+                {
+                    case "alt": mods |= 1; break;
+                    case "ctrl": case "control": mods |= 2; break;
+                    case "shift": mods |= 4; break;
+                    case "win": mods |= 8; break;
+                    default:
+                        if (vk != 0 || !Enum.TryParse<Key>(part, true, out var key)) return false;
+                        vk = (uint)KeyInterop.VirtualKeyFromKey(key);
+                        break;
+                }
+            }
+            return vk != 0;
+        }
+
+        private static Forms.NotifyIcon Tray(Application app, Overlay overlay)
+        {
+            var bitmap = new System.Drawing.Bitmap(32, 32);
+            using (var g = System.Drawing.Graphics.FromImage(bitmap))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                using var blue = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(10, 132, 255));
+                using var white = new System.Drawing.SolidBrush(System.Drawing.Color.White);
+                g.FillEllipse(blue, 1, 1, 14, 14); g.FillEllipse(white, 17, 1, 14, 14);
+                g.FillEllipse(white, 1, 17, 14, 14); g.FillEllipse(white, 17, 17, 14, 14);
+            }
+
+            var menu = new Forms.ContextMenuStrip();
+            menu.Items.Add("Open", null, (_, _) => overlay.Open());
+            var startup = new Forms.ToolStripMenuItem("Start with Windows") { Checked = SystemToggles.StartWithWindows, CheckOnClick = true };
+            startup.CheckedChanged += (_, _) => SystemToggles.StartWithWindows = startup.Checked;
+            menu.Items.Add(startup);
+            menu.Items.Add("Settings folder", null, (_, _) => Shell.Open(Config.Folder));
+            menu.Items.Add("Quit", null, (_, _) => app.Shutdown());
+
+            var tray = new Forms.NotifyIcon
+            {
+                Icon = System.Drawing.Icon.FromHandle(bitmap.GetHicon()),
+                Text = "Control Centre", ContextMenuStrip = menu, Visible = true,
+            };
+            tray.MouseUp += (_, e) => { if (e.Button == Forms.MouseButtons.Left) overlay.Toggle(); };
+            return tray;
+        }
+
+        // --render out.png [width height] [edit|gallery|editor]
+        private static int Render(string[] args)
+        {
+            _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+            int w = args.Length > 3 && int.TryParse(args[2], out var x) ? x : 1707;
+            int h = args.Length > 3 && int.TryParse(args[3], out var y) ? y : 960;
+            var mode = args.Length > 4 ? args[4] : "";
+            new Overlay(Config.Default()).RenderPreview(args[1], w, h, mode != "", mode);
+            return 0;
+        }
+
+        // Layout and config rules. Writes selftest.log next to the exe; exit code = failures.
+        private static int SelfTest()
+        {
+            var log = new System.Text.StringBuilder();
+            int failed = 0;
+            void Check(string name, bool ok) { log.AppendLine($"{(ok ? "PASS" : "FAIL")} {name}"); if (!ok) failed++; }
+            bool Valid(Config c) =>
+                c.Tiles.All(t => t.Col >= 0 && t.Row >= 0 && t.Col + t.W <= Config.Columns && t.Row + t.H <= Config.MaxRows) &&
+                c.Tiles.All(a => c.Tiles.All(b => a == b || !a.Overlaps(b)));
+
+            var cfg = Config.Default();
+            Check("default layout valid", Valid(cfg));
+            var count = cfg.Tiles.Count;
+            var random = new Random(1);
+            var ok = true;
+            for (int i = 0; i < 5000 && ok; i++)
+            {
+                var t = cfg.Tiles[random.Next(cfg.Tiles.Count)];
+                var sizes = Catalog.Find(t.Type).Sizes;
+                var s = sizes[random.Next(sizes.Length)];
+                Layout.Move(cfg.Tiles, t, random.Next(-3, 12), random.Next(-3, 12), s.W, s.H);
+                ok = Valid(cfg) && cfg.Tiles.Count == count;
+            }
+            Check("5000 random moves keep tiles on the grid without overlap", ok);
+
+            var full = new Config();
+            for (int i = 0; i < Config.Columns * Config.MaxRows; i++)
+                full.Tiles.Add(new TileConfig { Type = "mute", Col = i % Config.Columns, Row = i / Config.Columns });
+            var first = full.Tiles[0];
+            Check("growing a tile on a full board is rejected unchanged",
+                !Layout.Move(full.Tiles, first, 0, 0, 2, 1) && first.W == 1 && Valid(full));
+
+            var bad = new Config { Scale = double.NaN, Blur = 99 };
+            bad.Tiles.Add(new TileConfig { Type = "nope" });
+            bad.Tiles.Add(null);
+            bad.Tiles.Add(new TileConfig { Type = "volume", Col = 99, Row = -5, W = 7, H = 7 });
+            bad.Tiles.Add(new TileConfig { Type = "volume", Col = 7, Row = 0, W = 1, H = 2 });
+            bad.Sanitise();
+            Check("bad config is repaired", bad.Scale == 1 && bad.Blur == 2 && bad.Tiles.Count == 2 && Valid(bad));
+
+            Check("hotkey parses", TryHotkey("Ctrl+Alt+C", out var m, out var k) && m == 3 && k == 'C');
+            Check("bad hotkey rejected", !TryHotkey("Ctrl+Banana", out _, out _) && !TryHotkey("", out _, out _));
+
+            System.IO.File.WriteAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "selftest.log"), log.ToString());
+            return failed;
+        }
+    }
+}
