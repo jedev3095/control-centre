@@ -20,9 +20,13 @@ namespace ControlCentre
     {
         [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
         [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int attribute, ref int value, int size);
 
         private readonly Config config;
         private readonly Image backdrop = new Image { Stretch = Stretch.Fill };
+        // The screen as it was, under the backdrop, so opening fades from it and not from black.
+        private readonly Image plain = new Image { Stretch = Stretch.Fill };
+        private readonly Grid front = new Grid();   // everything but the background
         private readonly Grid root = new Grid { Background = Brushes.Black, ClipToBounds = true };
         private readonly StackPanel panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         private readonly Canvas board = new Canvas { Width = Ui.Size(Config.Columns) };
@@ -33,9 +37,11 @@ namespace ControlCentre
         private readonly DispatcherTimer tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         private readonly List<TileView> views = new List<TileView>();
         private Size screenSize = new Size(1920, 1080);
-        private bool closing, busy;
+        private bool closing, busy, warming;
+        private int openings;
         private long lostFocusAt;   // when clicking elsewhere last closed the overlay
         private Snapshot glass;   // lightly blurred copy that the tiles refract
+        private Draw.Bitmap shot;   // the screen as it was when this opened
 
         public bool Editing { get; private set; }
         public System.Drawing.Point MonitorPoint { get; private set; }
@@ -62,10 +68,13 @@ namespace ControlCentre
             mixer.RenderTransform = pop;
             mixer.RenderTransformOrigin = new Point(0.5, 0.5);
             scaled.Children.Add(mixer);
+            RenderOptions.SetBitmapScalingMode(plain, BitmapScalingMode.NearestNeighbor);
+            root.Children.Add(plain);
             root.Children.Add(backdrop);
-            root.Children.Add(dim);
-            root.Children.Add(scaled);
-            root.Children.Add(sheet);
+            front.Children.Add(dim);
+            front.Children.Add(scaled);
+            front.Children.Add(sheet);
+            root.Children.Add(front);
             Content = root;
 
             root.MouseLeftButtonUp += (_, e) =>
@@ -93,7 +102,7 @@ namespace ControlCentre
             tick.Tick += (_, _) => { if (MixerOpen) RefreshMixer(); else foreach (var v in views) v.Refresh(); };
         }
 
-        public void Toggle() { if (IsVisible && !closing) Dismiss(); else Open(); }
+        public void Toggle() { if (IsVisible && !closing && !warming) Dismiss(); else Open(); }
 
         // For the tray icon and taskbar pin on another screen: the click itself takes the focus and
         // so has already closed the overlay by the time it gets here. Don't open it straight back up.
@@ -106,58 +115,118 @@ namespace ControlCentre
 
         public void Open()
         {
+            if (warming) FinishClosing();
+            var bounds = Forms.Screen.FromPoint(Forms.Cursor.Position).Bounds;
+            if (IsVisible && MonitorPoint == Middle(bounds))
+            {
+                closing = false;   // it was fading out, so turn it round
+                Editing = false;
+                CloseSheet();
+                CloseMixer();
+                Rebuild();
+                Activate();
+                tick.Start();
+                Animate(true, null);
+                return;
+            }
+            if (IsVisible) FinishClosing();
+            Prepare(bounds);
+            var hwnd = new WindowInteropHelper(this).Handle;
+            Activate();
+            SetForegroundWindow(hwnd);
+            Focus();
+            tick.Start();
+            WhenDrawn(() =>
+            {
+                Cloak(false);
+                if (!closing) Animate(true, null);
+                StartLive(hwnd);
+            });
+        }
+
+        // The first opening has a lot to set up. Doing it once out of sight makes that one quick too.
+        public void WarmUp()
+        {
+            if (IsVisible) return;
+            warming = true;
+            ShowActivated = false;
+            try { Prepare(Forms.Screen.FromPoint(Forms.Cursor.Position).Bounds); }
+            finally { ShowActivated = true; }
+            WhenDrawn(FinishClosing);
+        }
+
+        // Gets the window completely ready but leaves it invisible.
+        private void Prepare(Draw.Rectangle bounds)
+        {
             closing = false;
-            var cursor = Forms.Cursor.Position;
-            var bounds = Forms.Screen.FromPoint(cursor).Bounds;
             MonitorPoint = Middle(bounds);
-
-            // Capture before showing, so we don't photograph ourselves.
-            StopLive();
-            if (!IsVisible) using (var shot = Capture(bounds)) Photograph(shot);
-            else backdrop.Source = still;   // the live picture may be about to be thrown away
-
             var hwnd = new WindowInteropHelper(this).EnsureHandle();
+            Cloak(true);
+            shot = Capture(bounds);
             SetWindowPos(hwnd, (IntPtr)(-1), bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0010);
-            root.BeginAnimation(OpacityProperty, null);
-            root.Opacity = 0;
+            front.BeginAnimation(OpacityProperty, null);
+            front.Opacity = 0;
             Show();
-            SetWindowPos(hwnd, (IntPtr)(-1), bounds.X, bounds.Y, bounds.Width, bounds.Height, 0);
+            SetWindowPos(hwnd, (IntPtr)(-1), bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0010);
 
             var dpi = VisualTreeHelper.GetDpi(this);
             screenSize = new Size(bounds.Width / dpi.DpiScaleX, bounds.Height / dpi.DpiScaleY);
             Editing = false;
             CloseSheet();
             CloseMixer();
+            if (!PrepareLive(hwnd, bounds)) ShowStill();
             Rebuild();
-            Activate();
-            SetForegroundWindow(hwnd);
-            Focus();
-            Animate(true, null);
-            tick.Start();
-            StartLive(hwnd, bounds);
+        }
+
+        // Until its first picture is ready a window shows as black. Cloaked, it isn't on screen at all.
+        private void Cloak(bool on)
+        {
+            int value = on ? 1 : 0;
+            DwmSetWindowAttribute(new WindowInteropHelper(this).Handle, 13, ref value, 4);
+        }
+
+        // Runs once WPF has drawn the window, unless it is closed first.
+        private void WhenDrawn(Action then)
+        {
+            var opening = ++openings;
+            var frames = 0;
+            void Frame(object sender, EventArgs e)
+            {
+                if (opening == openings && ++frames < 3) return;
+                CompositionTarget.Rendering -= Frame;
+                if (opening == openings) then();
+            }
+            CompositionTarget.Rendering += Frame;
         }
 
         public void Dismiss()
         {
+            if (warming) { FinishClosing(); return; }
             if (!IsVisible || closing) return;
             closing = true;
             tick.Stop();
             Editing = false;
-            Animate(false, () =>
-            {
-                if (!closing) return;
-                StopLive();
-                // Some PCs capture nothing but black if a window is already left out when it is shown,
-                // so start each opening without it. StartLive sets it again.
-                SetWindowDisplayAffinity(new WindowInteropHelper(this).Handle, 0);
-                Hide();
-                closing = false;   // after Hide, which also takes the focus away
-                CloseSheet();
-                backdrop.Source = null;
-                glass = null;
-                board.Children.Clear();
-                views.Clear();
-            });
+            Animate(false, () => { if (closing) FinishClosing(); });
+        }
+
+        private void FinishClosing()
+        {
+            closing = true;
+            openings++;
+            tick.Stop();
+            StopLive();
+            // Some PCs capture nothing but black if a window is already left out when it is shown,
+            // so start each opening without it. StartLive sets it again.
+            SetWindowDisplayAffinity(new WindowInteropHelper(this).Handle, 0);
+            Hide();
+            closing = warming = false;   // after Hide, which also takes the focus away
+            CloseSheet();
+            backdrop.Source = plain.Source = null;
+            glass = null;
+            shot?.Dispose();
+            shot = null;
+            board.Children.Clear();
+            views.Clear();
         }
 
         private void Animate(bool opening, Action done)
@@ -171,7 +240,7 @@ namespace ControlCentre
             };
             pop.BeginAnimation(ScaleTransform.ScaleXProperty, scale);
             pop.BeginAnimation(ScaleTransform.ScaleYProperty, scale);
-            root.BeginAnimation(OpacityProperty, fade);
+            front.BeginAnimation(OpacityProperty, fade);
         }
 
         // ---- layout -------------------------------------------------------------
@@ -279,8 +348,17 @@ namespace ControlCentre
         private void Photograph(Draw.Bitmap shot)
         {
             var radius = Math.Max(1, (int)Math.Round(3 * config.Blur));
-            backdrop.Source = still = Snapshot.Make(shot, 4, radius, 1.25, 0.76, 6).ToImage();
+            backdrop.Source = Snapshot.Make(shot, 4, radius, 1.25, 0.76, 6).ToImage();
             glass = Snapshot.Make(shot, 2, Math.Max(1, (int)Math.Round(3 * config.Blur)), 1.6, 0.74, 30);
+        }
+
+        private static BitmapSource ToImage(Draw.Bitmap picture)
+        {
+            var data = picture.LockBits(new Draw.Rectangle(0, 0, picture.Width, picture.Height), ImageLockMode.ReadOnly, Draw.Imaging.PixelFormat.Format32bppArgb);
+            var image = BitmapSource.Create(picture.Width, picture.Height, 96, 96, PixelFormats.Bgr32, null, data.Scan0, data.Stride * data.Height, data.Stride);
+            picture.UnlockBits(data);
+            image.Freeze();
+            return image;
         }
 
         // Draws the panel to a PNG without showing a window, over a made-up wallpaper.

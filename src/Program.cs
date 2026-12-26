@@ -79,6 +79,7 @@ namespace ControlCentre
                 tray.ShowBalloonTip(5000, "Control Centre", $"The shortcut {config.Hotkey} is unavailable. Right-click the tray icon to change it.", Forms.ToolTipIcon.Warning);
 
             if (!args.Contains("--background")) app.Dispatcher.BeginInvoke(new Action(overlay.Open));
+            else app.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(overlay.WarmUp));
             var code = app.Run();
             tray.Visible = false;
             GC.KeepAlive(mutex);

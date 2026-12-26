@@ -10,7 +10,7 @@ using Draw = System.Drawing;
 namespace ControlCentre
 {
     // Runs the graphics card backdrop while the overlay is open. If anything about it fails,
-    // the still picture drawn on the CPU stays in place.
+    // a still picture drawn on the CPU takes its place.
     internal sealed partial class Overlay
     {
         [StructLayout(LayoutKind.Sequential)] private struct NativePoint { public int X, Y; }
@@ -19,8 +19,8 @@ namespace ControlCentre
         private const uint ExcludeFromCapture = 0x11;
 
         private GpuBackdrop gpu;
-        private bool live, showingLive;
-        private ImageSource still;   // shown until the card draws, and again if it fails
+        private bool live, capturing, showingLive;
+        private double drawnAmount;
         private readonly List<GlassShape> shapes = new List<GlassShape>();
         private GlassShape[] drawn = Array.Empty<GlassShape>();
 
@@ -28,23 +28,39 @@ namespace ControlCentre
         internal bool SkipUnchanged = true;
         internal GpuBackdrop Gpu => gpu;
 
-        private void StartLive(IntPtr window, Draw.Rectangle bounds)
+        // Hands the picture just taken to the graphics card, so the first frame is already the live one.
+        private bool PrepareLive(IntPtr window, Draw.Rectangle bounds)
         {
-            StopLive();
-            // Only capture if Windows agrees to leave this window out of it.
-            if (!SetWindowDisplayAffinity(window, config.Live ? ExcludeFromCapture : 0) || !config.Live) return;
+            if (!config.Live) return false;
             try
             {
                 var monitor = MonitorFromPoint(new NativePoint { X = bounds.X + bounds.Width / 2, Y = bounds.Y + bounds.Height / 2 }, 2);
                 if (gpu == null || gpu.Monitor != monitor || gpu.Width != bounds.Width || gpu.Height != bounds.Height)
                 {
-                    DropGpu();
+                    gpu?.Dispose();
+                    gpu = null;
                     gpu = new GpuBackdrop(monitor, config.Blur);
                 }
-                gpu.Start();
+                gpu.Show(shot);
                 drawn = Array.Empty<GlassShape>();
+                if (!gpu.Draw(default, 1, 0)) ShowStill(); else ShowLive();
                 live = true;
                 CompositionTarget.Rendering += LiveFrame;
+                return true;
+            }
+            catch (Exception e) { Fail(window, e); return false; }
+        }
+
+        // The window has to be on screen before this, see FinishClosing.
+        private void StartLive(IntPtr window)
+        {
+            if (!live) return;
+            // Only capture if Windows agrees to leave this window out of it.
+            if (!SetWindowDisplayAffinity(window, ExcludeFromCapture)) { StopLive(); ShowStill(); return; }
+            try
+            {
+                gpu.Start();
+                capturing = true;
             }
             catch (Exception e) { Fail(window, e); }
         }
@@ -52,27 +68,37 @@ namespace ControlCentre
         private void StopLive()
         {
             if (live) CompositionTarget.Rendering -= LiveFrame;
-            live = showingLive = false;
+            live = capturing = showingLive = false;
             gpu?.Stop();
         }
 
-        private void DropGpu()
+        private void ShowLive()
         {
-            gpu?.Dispose();
-            gpu = null;
+            showingLive = true;
+            backdrop.Source = gpu.Image;
+            backdrop.Opacity = 1;   // the card does the fading
+            plain.Source = null;
+            foreach (var (_, surface) in GlassSurfaces()) surface.ClearLens();
+        }
+
+        // The picture taken when it opened, drawn on the CPU.
+        private void ShowStill()
+        {
+            showingLive = false;
+            Photograph(shot);
+            plain.Source = ToImage(shot);
+            backdrop.SetBinding(OpacityProperty, new System.Windows.Data.Binding(nameof(Opacity)) { Source = front });
+            ApplyGlass();
+            ApplyMixerGlass();
         }
 
         private void Fail(IntPtr window, Exception e)
         {
-            var wasShowing = showingLive;
             StopLive();
-            try { DropGpu(); } catch { gpu = null; }
+            try { gpu?.Dispose(); } catch { /* already lost */ }
+            gpu = null;
             SetWindowDisplayAffinity(window, 0);
-            if (wasShowing)
-            {
-                backdrop.Source = still;
-                Rebuild();   // gives the tiles their still glass back
-            }
+            ShowStill();
             try
             {
                 Directory.CreateDirectory(Config.Folder);
@@ -85,9 +111,8 @@ namespace ControlCentre
         {
             try
             {
-                var fresh = gpu.Capture();
-                if (!gpu.HasImage) return;
-
+                var fresh = capturing && gpu.Capture();
+                var amount = front.Opacity;
                 var density = (float)VisualTreeHelper.GetDpi(this).DpiScaleX;
                 shapes.Clear();
                 foreach (var (element, surface) in GlassSurfaces())
@@ -99,23 +124,19 @@ namespace ControlCentre
                     shapes.Add(new GlassShape((float)area.X * density, (float)area.Y * density, (float)area.Width * density, (float)area.Height * density,
                         (float)(surface.CornerSize * scale) * density, (float)(Ui.Bevel * scale) * density));
                 }
-                if (SkipUnchanged && !fresh && showingLive && shapes.SequenceEqual(drawn)) return;
+                if (SkipUnchanged && !fresh && showingLive && amount == drawnAmount && shapes.SequenceEqual(drawn)) return;
 
-                if (!gpu.Draw(CollectionsMarshal.AsSpan(shapes), density))
+                if (!gpu.Draw(CollectionsMarshal.AsSpan(shapes), density, (float)amount))
                 {
                     // Leave the still picture up, and draw as soon as it works even if nothing has moved.
-                    if (showingLive) { showingLive = false; backdrop.Source = still; ApplyGlass(); ApplyMixerGlass(); }
+                    if (showingLive) ShowStill();
                     return;
                 }
                 if (showingLive && !shapes.SequenceEqual(drawn)) foreach (var (_, surface) in GlassSurfaces()) surface.ClearLens();
                 drawn = shapes.ToArray();
+                drawnAmount = amount;
                 LiveFrames++;
-                if (!showingLive)
-                {
-                    showingLive = true;
-                    backdrop.Source = gpu.Image;
-                    foreach (var (_, surface) in GlassSurfaces()) surface.ClearLens();
-                }
+                if (!showingLive) ShowLive();
             }
             catch (Exception e) { Fail(new System.Windows.Interop.WindowInteropHelper(this).Handle, e); }
         }

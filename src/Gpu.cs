@@ -23,12 +23,13 @@ namespace ControlCentre
     {
         private const string Shaders = @"
 Texture2D image : register(t0);
+Texture2D original : register(t1);
 SamplerState smooth : register(s0);
 cbuffer Data : register(b0)
 {
     float4 rect;     // glass: x, y, width, height
     float4 shape;    // glass: radius, bevel, pixel density. blur: step x, step y, sigma
-    float4 screen;   // width, height, mip level to read when blurring
+    float4 screen;   // width, height, mip level to read when blurring, how far open (0 to 1)
 };
 
 float4 Full(uint id : SV_VertexID) : SV_Position
@@ -61,7 +62,8 @@ float4 Blur(float4 position : SV_Position) : SV_Target
 float4 Background(float4 position : SV_Position) : SV_Target
 {
     float3 c = image.SampleLevel(smooth, position.xy / screen.xy, 0).rgb;
-    return float4(Grade(c, 1.25, 0.76, 6), 1);
+    float3 before = original.Load(int3(position.xy, 0)).rgb;
+    return float4(lerp(before, Grade(c, 1.25, 0.76, 6), screen.w), 1);
 }
 
 // A rounded slab of glass: the background bends and splits colour near the rim,
@@ -82,7 +84,7 @@ float4 Glass(float4 position : SV_Position) : SV_Target
     else { d = q.y - radius; n = float2(0, 1); }
     n *= sign(local);
 
-    float alpha = saturate(0.5 - d);
+    float alpha = saturate(0.5 - d) * screen.w;
     float depth = max(0, -d);
     float edge = max(0, 1 - depth / bevel);
     float bend = edge * edge * edge * bevel * 1.5;
@@ -103,7 +105,7 @@ float4 Glass(float4 position : SV_Position) : SV_Target
         {
             public float X, Y, Width, Height;
             public float A, B, C, D;
-            public float ScreenWidth, ScreenHeight, Mip, Unused;
+            public float ScreenWidth, ScreenHeight, Mip, Amount;
         }
 
         [DllImport("user32.dll")] private static extern IntPtr GetDesktopWindow();
@@ -236,7 +238,6 @@ float4 Glass(float4 position : SV_Position) : SV_Target
         public void Start()
         {
             Stop();
-            captured = false;
             duplication = output.DuplicateOutput(device);
             unproven = true;
         }
@@ -296,8 +297,6 @@ float4 Glass(float4 position : SV_Position) : SV_Target
             finally { context.Unmap(staging, 0); }
         }
 
-        public bool HasImage => captured;
-
         // Windows refuses capture while the lock screen or a UAC prompt is up, so keep trying.
         // The last picture stays on screen in the meantime.
         private bool Reconnect()
@@ -348,30 +347,33 @@ float4 Glass(float4 position : SV_Position) : SV_Target
         }
 
         // False when WPF can't show the picture at the moment, such as over Remote Desktop.
-        public bool Draw(ReadOnlySpan<GlassShape> shapes, float density)
+        // At an amount of 0 it is the screen exactly as it is, at 1 fully blurred with the glass on top.
+        public bool Draw(ReadOnlySpan<GlassShape> shapes, float density, float amount)
         {
             if (!captured || !Image.IsFrontBufferAvailable) return false;
             Image.Lock();
             try
             {
-                Compose(shapes, density);
+                Compose(shapes, density, amount);
                 Image.AddDirtyRect(new Int32Rect(0, 0, Image.PixelWidth, Image.PixelHeight));
             }
             finally { Image.Unlock(); }
             return true;
         }
 
-        private void Compose(ReadOnlySpan<GlassShape> shapes, float density)
+        private void Compose(ReadOnlySpan<GlassShape> shapes, float density, float amount)
         {
             Prepare(background, Width, Height);
-            Pass(smallView[1], targetView, default);
+            context.PSSetShaderResource(1, screenView);
+            Pass(smallView[1], targetView, new Data { Amount = amount });
+            context.PSSetShaderResource(1, null);
 
             context.PSSetShader(glass);
             context.OMSetBlendState(blend);
             foreach (var s in shapes)
             {
                 context.RSSetViewport(new Vortice.Mathematics.Viewport(s.X - 1, s.Y - 1, s.Width + 2, s.Height + 2));
-                Pass(smallView[0], targetView, new Data { X = s.X, Y = s.Y, Width = s.Width, Height = s.Height, A = s.Radius, B = s.Bevel, C = density });
+                Pass(smallView[0], targetView, new Data { X = s.X, Y = s.Y, Width = s.Width, Height = s.Height, A = s.Radius, B = s.Bevel, C = density, Amount = amount });
             }
             context.PSSetShaderResource(0, null);
             context.OMSetRenderTargets((ID3D11RenderTargetView)null);
@@ -382,15 +384,22 @@ float4 Glass(float4 position : SV_Position) : SV_Target
             while (context.GetData(finished, IntPtr.Zero, 0, AsyncGetDataFlags.None).Code != 0 && clock.ElapsedMilliseconds < 100) spin.SpinOnce(-1);
         }
 
-        public System.Drawing.Bitmap Preview(System.Drawing.Bitmap wallpaper, ReadOnlySpan<GlassShape> shapes, float density)
+        // Uses this picture until capture brings a newer one.
+        public void Show(System.Drawing.Bitmap picture)
         {
             var area = new System.Drawing.Rectangle(0, 0, Width, Height);
-            var data = wallpaper.LockBits(area, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            var data = picture.LockBits(area, System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             context.UpdateSubresource(screen, 0, null, data.Scan0, (uint)data.Stride, 0);
-            wallpaper.UnlockBits(data);
+            picture.UnlockBits(data);
             context.GenerateMips(screenView);
             Soften();
-            Compose(shapes, density);
+            captured = true;
+        }
+
+        public System.Drawing.Bitmap Preview(System.Drawing.Bitmap wallpaper, ReadOnlySpan<GlassShape> shapes, float density)
+        {
+            Show(wallpaper);
+            Compose(shapes, density, 1);
 
             var description = target.Description;
             description.BindFlags = BindFlags.None;
