@@ -5,7 +5,11 @@ An iOS-style control centre for Windows.
 ## Download
 Get `ControlCentre.exe` from the [latest release](../../releases/latest) and run it. There is nothing to install.
 
-It isn't code-signed, so Windows may warn you the first time: click **More info → Run anyway**. To remove it, untick **Start with Windows**, quit from the tray, then delete the exe and `%APPDATA%\ControlCentre`.
+It isn't code-signed yet, so Windows may get in the way the first time:
+- **"Windows protected your PC"**: click **More info → Run anyway**.
+- **Smart App Control blocked it**: this has no way to allow a single app. It's safer to wait for a signed version than to turn Smart App Control off.
+
+To remove it, untick **Start with Windows**, quit from the tray, then delete the exe and `%APPDATA%\ControlCentre`.
 
 ## Use
 | Action | How |
@@ -64,6 +68,9 @@ Single-file release:
 ```
 dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish
 ```
+
+## Code signing policy
+See [CODE_SIGNING.md](CODE_SIGNING.md), which also covers privacy: the app sends nothing anywhere unless you ask it to.
 
 ## Licence
 

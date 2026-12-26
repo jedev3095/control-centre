@@ -10,7 +10,12 @@
     <AssemblyName>ControlCentre</AssemblyName>
     <RootNamespace>ControlCentre</RootNamespace>
     <EnableDefaultItems>false</EnableDefaultItems>
-    <Version>1.3.2</Version>
+    <Version>1.3.3</Version>
+    <Product>Control Centre</Product>
+    <AssemblyTitle>Control Centre</AssemblyTitle>
+    <Description>An iOS-style control centre for Windows</Description>
+    <Company>jedev3095</Company>
+    <Copyright>Copyright (c) 2026 jedev3095, MIT licence</Copyright>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="src\*.cs" />
