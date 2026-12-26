@@ -10,7 +10,7 @@
     <AssemblyName>ControlCentre</AssemblyName>
     <RootNamespace>ControlCentre</RootNamespace>
     <EnableDefaultItems>false</EnableDefaultItems>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="src\*.cs" />
